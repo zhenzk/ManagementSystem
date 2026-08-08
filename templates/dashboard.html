@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}仪表盘 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}仪表盘{% endblock %}
+
+{% macro trend(cur, prev) %}
+  {% set d = cur - prev %}
+  {% if d > 0 %}<span class="kpi-trend up"><i class="bi bi-arrow-up-right"></i> 较上周 +{{ d }}</span>
+  {% elif d < 0 %}<span class="kpi-trend down"><i class="bi bi-arrow-down-right"></i> 较上周 {{ d }}</span>
+  {% else %}<span class="kpi-trend flat"><i class="bi bi-dash"></i> 与上周持平</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<!-- 页面头 -->
+<div class="page-head">
+  <div>
+    <h1>仪表盘</h1>
+    <div class="sub">{{ now }} · {{ ROLE_NAMES[current_user.role] }} · 项目全景一览</div>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('requirements.new') }}"><i class="bi bi-plus-lg"></i> 新建需求</a>
+</div>
+
+<!-- 使用引导 -->
+<div class="card guide-card mb-4" id="guide">
+  <div class="card-body">
+    <div class="guide-head">
+      <div class="section-title mb-0"><i class="bi bi-compass"></i> 使用引导 · 一条需求从提报到完成</div>
+      <button type="button" class="btn-close" id="guide-dismiss" aria-label="收起引导"></button>
+    </div>
+    <ol class="step-list">
+      <li>
+        <span class="step-no">1</span>
+        <div>
+          <b>提报需求</b>
+          <span>点击「新建需求」，填标题、分类、优先级、期望日期；可用模板一键预填。</span>
+          <a href="{{ url_for('requirements.new') }}">去提报 <i class="bi bi-arrow-right"></i></a>
+        </div>
+      </li>
+      <li>
+        <span class="step-no">2</span>
+        <div>
+          <b>经理审核</b>
+          <span>项目经理/管理员审核通过进入需求池；驳回会通知你补充原因后重提。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-no">3</span>
+        <div>
+          <b>认领与拆解</b>
+          <span>首个认领者为主认领人，可拆分子任务、指定责任人与截止时间。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-no">4</span>
+        <div>
+          <b>推进与完成</b>
+          <span>子任务全部完成后，主认领人或经理可标记需求完成。</span>
+        </div>
+      </li>
+    </ol>
+    <div class="guide-foot text-muted small">
+      数据按工厂隔离：你默认只能看到本工厂需求；项目经理/管理员可见全部。提交后可在「需求看板」跟踪状态，逾期会被红色标注并可由经理催办。
+    </div>
+  </div>
+</div>
+
+<!-- KPI -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-stack"></i></div>
+      <div class="kpi-body">
+        <div class="kpi-num">{{ total }}</div>
+        <div class="kpi-label">需求总数</div>
+        {{ trend(new_this, new_last) }}
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-arrow-repeat"></i></div>
+      <div class="kpi-body">
+        <div class="kpi-num">{{ by_status.in_progress }}</div>
+        <div class="kpi-label">进行中</div>
+        <span class="kpi-trend flat"><i class="bi bi-activity"></i> 推进中</span>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-check2-all"></i></div>
+      <div class="kpi-body">
+        <div class="kpi-num">{{ by_status.done }}</div>
+        <div class="kpi-label">已完成</div>
+        {{ trend(done_this, done_last) }}
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></div>
+      <div class="kpi-body">
+        <div class="kpi-num">{{ overdue|length }}</div>
+        <div class="kpi-label">已逾期</div>
+        <span class="kpi-trend {% if overdue %}down{% else %}flat{% endif %}"><i class="bi bi-clock-history"></i> 需关注</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 图表区 -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-pie-chart"></i> 状态分布</div>
+        <div class="d-flex align-items-center gap-4 flex-wrap">
+          <div class="donut-wrap">{{ status_donut|safe }}</div>
+          <div class="legend flex-1">
+            {% for s, name, color, cnt in status_legend %}
+            <div class="legend-row">
+              <span class="dot" style="background:{{ color }}"></span>
+              <span class="legend-name">{{ name }}</span>
+              <span class="legend-cnt">{{ cnt }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-bar-chart"></i> 优先级分布</div>
+        {{ priority_bars|safe }}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-3">
+    <div class="card h-100">
+      <div class="card-body d-flex flex-column">
+        <div class="section-title mb-3"><i class="bi bi-speedometer2"></i> 整体完成率</div>
+        <div class="rate-center">
+          <div class="rate-num">{{ done_rate }}<span class="rate-pct">%</span></div>
+          <div class="text-muted small">已完成 / (进行中+已完成)</div>
+        </div>
+        <div class="progress mt-auto" style="height:10px">
+          <div class="progress-bar bg-success" style="width:{{ done_rate }}%"></div>
+        </div>
+        <div class="d-flex justify-content-between mt-2 text-muted small">
+          <span>已落地 {{ by_status.done }}</span><span>进行 {{ by_status.in_progress }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 逾期催办（仅经理/管理员可见） -->
+{% if current_user.role in ('manager','admin') and overdue %}
+<div class="card mb-4 border-danger-subtle">
+  <div class="card-body">
+    <div class="section-title mb-2"><i class="bi bi-exclamation-triangle text-danger"></i> 逾期提醒
+      <span class="badge text-bg-danger rounded-pill ms-1">{{ overdue|length }}</span>
+      <form method="post" action="{{ url_for('requirements.remind_overdue') }}" class="ms-auto d-inline"
+            onsubmit="return confirm('向所有逾期需求的提交人/主认领人发送催办提醒？');">
+        <button class="btn btn-sm btn-danger" type="submit"><i class="bi bi-send-exclamation"></i> 一键催办全部</button>
+      </form>
+    </div>
+    <div class="row g-2">
+      {% for r in overdue %}
+      <div class="col-md-6 col-xl-4">
+        <div class="d-flex align-items-center gap-2 p-2 rounded border" style="background:var(--surface-2)">
+          <i class="bi bi-clock-history text-danger"></i>
+          <a href="{{ url_for('requirements.detail', rid=r.id) }}" class="text-truncate flex-1 text-decoration-none">
+            <span class="fw-semibold">{{ r.title }}</span>
+            <span class="text-muted small d-block">期望 {{ r.deadline }} · {{ r.submitter.display_name if r.submitter else '?' }}</span>
+          </a>
+          <form method="post" action="{{ url_for('requirements.urge', rid=r.id) }}" onsubmit="return confirm('发送催办提醒？');">
+            <button class="btn btn-sm btn-outline-danger" type="submit" title="催办"><i class="bi bi-send-exclamation"></i></button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- 待办 + 动态 -->
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-bell"></i> 待我处理</div>
+        {% if attention %}
+          {% for a in attention %}
+          <a class="att-row" href="{{ url_for('requirements.detail', rid=a.r.id) }}">
+            <div class="att-icon {% if a.kind=='review' %}ico-review{% elif a.kind=='finish' %}ico-finish{% else %}ico-task{% endif %}">
+              <i class="bi {% if a.kind=='review' %}bi-shield-check{% elif a.kind=='finish' %}bi-flag{% else %}bi-list-task{% endif %}"></i>
+            </div>
+            <div class="att-body">
+              <div class="att-title">{{ a.r.title }}</div>
+              <div class="att-meta">
+                {% if a.kind=='task' %}子任务：{{ a.s.title }} · {% endif %}
+                提交人 {{ a.r.submitter.display_name if a.r.submitter else '?' }} ·
+                <span class="badge-soft p-{{ a.r.priority }}">{{ a.r.priority }}</span>
+              </div>
+            </div>
+            <div class="att-hint">{{ a.hint }} <i class="bi bi-chevron-right"></i></div>
+          </a>
+          {% endfor %}
+        {% else %}
+          <div class="empty-state">
+            <i class="bi bi-inboxes"></i>
+            <div>暂无待办，状态很清爽</div>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-clock-history"></i> 最新动态</div>
+        <div class="timeline">
+          {% for a in activity %}
+          <div class="tl-item">
+            <div class="tl-dot" style="background:{{ a.color }}"><i class="bi {{ a.icon }}"></i></div>
+            <div class="tl-body">
+              <div class="tl-text"><b>{{ a.name }}</b> {{ a.action }}</div>
+              {% if a.detail %}<div class="tl-detail">{{ a.detail }}</div>{% endif %}
+              <div class="tl-time">{{ a.time }}</div>
+            </div>
+          </div>
+          {% else %}
+            <div class="text-muted small">暂无动态</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% block scripts %}
+<script>
+  (function () {
+    var card = document.getElementById('guide');
+    if (!card) return;
+    var KEY = 'req_guide_dismissed';
+    try { if (localStorage.getItem(KEY) === '1') card.style.display = 'none'; } catch (e) {}
+    var btn = document.getElementById('guide-dismiss');
+    if (btn) btn.addEventListener('click', function () {
+      card.style.display = 'none';
+      try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    });
+    if (location.hash === '#guide') {
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      card.style.display = '';
+      card.scrollIntoView({ behavior: 'smooth' });
+    }
+  })();
+</script>
+{% endblock %}
+{% endblock %}

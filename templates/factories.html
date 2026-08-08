@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}工厂管理 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}工厂管理{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-building-add"></i> 新增工厂</div>
+        <form method="post" action="{{ url_for('admin.factories') }}">
+          <div class="mb-2"><input name="name" class="form-control" placeholder="工厂名称（如 一分厂 / 总装车间）" required></div>
+          <div class="mb-3"><input name="code" class="form-control" placeholder="工厂编码（可选）"></div>
+          <button class="btn btn-primary w-100"><i class="bi bi-plus-lg"></i> 添加工厂</button>
+        </form>
+        <div class="text-muted small mt-2">新增后，注册页与用户管理即可分配该厂；本期多工厂不物理隔离，靠可见性过滤。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-buildings"></i> 工厂列表（{{ factories|length }}）</div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr><th>名称</th><th>编码</th><th>创建时间</th></tr></thead>
+            <tbody>
+            {% for f in factories %}
+              <tr>
+                <td>{{ f.name }}</td>
+                <td>{{ f.code or '—' }}</td>
+                <td class="text-muted">{{ f.created_at }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% block title %}需求看板 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}需求看板{% endblock %}
+
+{% macro req_card(r, show_rejected_badge=False) %}
+  {% set pcolor = {'高':'#ef4444','中':'#3b82f6','低':'#94a3b8'}.get(r.priority, '#94a3b8') %}
+  {% set over = r.deadline and r.deadline < today and r.status not in ('done','rejected') %}
+  <div class="board-card-wrap">
+  <a class="board-card" href="{{ url_for('requirements.detail', rid=r.id) }}">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+      <span class="req-title"><span class="req-prio" style="background:{{ pcolor }}"></span><span class="req-title-text">{{ r.title }}</span></span>
+      <span class="badge-soft p-{{ r.priority }}">{{ r.priority }}</span>
+    </div>
+    <div class="meta">
+      <span class="badge-soft b-approved me-1">{{ r.category or '通用' }}</span>
+      <i class="bi bi-person"></i> <span class="req-submitter">{{ r.submitter.display_name if r.submitter else '?' }}</span>
+    </div>
+    {% if r.deadline %}
+      <span class="deadline-chip {% if over %}over{% endif %}"><i class="bi bi-calendar3"></i> {{ r.deadline }}</span>
+    {% endif %}
+    {% if r.claims %}
+    <div class="avatar-stack">
+      {% for c in r.claims[:4] %}
+        <span class="ava" title="{{ c.user.display_name if c.user else '' }}">{{ (c.user.display_name[:1]) if c.user else '?' }}</span>
+      {% endfor %}
+      {% if r.claims|length > 4 %}<span class="ava more">+{{ r.claims|length - 4 }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if r.status == 'in_progress' and r.subtasks %}
+      {% set done = r.subtasks|selectattr('status','equalto','done')|list|length %}
+      {% set pct = (done * 100 / r.subtasks|length)|round %}
+      <div class="progress mt-2" style="height:6px"><div class="progress-bar" style="width:{{ pct }}%"></div></div>
+      <div class="meta mt-1">子任务 {{ done }}/{{ r.subtasks|length }}</div>
+    {% endif %}
+    {% if show_rejected_badge and r.status == 'rejected' %}
+      <span class="badge-soft b-rejected mt-1 d-inline-block">已驳回</span>
+    {% endif %}
+  </a>
+  {% if over and current_user.role in ('manager','admin') %}
+    <form method="post" action="{{ url_for('requirements.urge', rid=r.id) }}" class="urge-inline"
+          onsubmit="return confirm('向提交人/主认领人发送逾期催办提醒？');">
+      <button class="btn btn-sm btn-outline-danger w-100" type="submit">
+        <i class="bi bi-send-exclamation"></i> 催办
+      </button>
+    </form>
+  {% endif %}
+  </div>
+{% endmacro %}
+
+{% set total_n = totals.collect + totals.pool + totals.doing + totals.done %}
+{% set has_filter = filters.q or filters.status or filters.priority or filters.category or filters.project_id or filters.factory_id or filters.assignee_id or filters.date_from or filters.date_to %}
+
+{% block content %}
+{# 筛选栏 #}
+<div class="filter-bar card mb-3">
+  <div class="card-body py-3">
+    <form method="get" action="{{ url_for('requirements.boards') }}" class="row g-2 align-items-end">
+      <div class="col-12 col-md">
+        <label class="form-label mb-1 small">搜索</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="search" name="q" class="form-control" value="{{ filters.q }}"
+                 placeholder="标题 / 描述 / 提交人…">
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">状态</label>
+        <select name="status" class="form-select">
+          <option value="">全部</option>
+          {% for s in ['pending','approved','in_progress','done','rejected'] %}
+          <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ STATUS_NAMES[s] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">优先级</label>
+        <select name="priority" class="form-select">
+          <option value="">全部</option>
+          {% for p in PRIORITIES %}
+          <option value="{{ p }}" {% if filters.priority == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">分类</label>
+        <select name="category" class="form-select">
+          <option value="">全部</option>
+          {% for c in CATEGORIES %}
+          <option value="{{ c }}" {% if filters.category == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">项目</label>
+        <select name="project_id" class="form-select">
+          <option value="">全部</option>
+          {% for p in projects %}
+          <option value="{{ p.id }}" {% if filters.project_id|string == p.id|string %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if factories %}
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">工厂</label>
+        <select name="factory_id" class="form-select">
+          <option value="">全部</option>
+          {% for f in factories %}
+          <option value="{{ f.id }}" {% if filters.factory_id|string == f.id|string %}selected{% endif %}>{{ f.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">负责人</label>
+        <select name="assignee_id" class="form-select">
+          <option value="">全部</option>
+          {% for m in members %}
+          <option value="{{ m.id }}" {% if filters.assignee_id|string == m.id|string %}selected{% endif %}>{{ m.display_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">截止起</label>
+        <input type="date" name="date_from" class="form-control" value="{{ filters.date_from }}">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label mb-1 small">截止止</label>
+        <input type="date" name="date_to" class="form-control" value="{{ filters.date_to }}">
+      </div>
+      <div class="col-12 col-md-auto d-flex gap-2">
+        <button class="btn btn-primary" type="submit"><i class="bi bi-funnel"></i> 筛选</button>
+        {% if has_filter %}<a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}"><i class="bi bi-x-lg"></i> 清除</a>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if filters.q %}
+<div class="alert alert-info py-2 mb-3 d-flex align-items-center gap-2" style="border-radius:8px">
+  <i class="bi bi-search"></i>
+  搜索 “<b>{{ filters.q }}</b>” 的结果：{{ total_n }} 条
+  <a class="ms-auto fw-semibold" href="{{ url_for('requirements.boards') }}"><i class="bi bi-x-lg"></i> 清除</a>
+</div>
+{% endif %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div class="text-muted small">
+    {% if show_archived %}<span class="text-info">已归档视图 · </span>{% endif %}
+    需求总计 <b>{{ total_n }}</b> 条 ·
+    逾期 <b class="text-danger">{{ totals.delayed }}</b> 条
+  </div>
+  <div class="d-flex gap-2">
+    {% if show_archived %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}">
+      <i class="bi bi-arrow-return-left"></i> 返回正常看板
+    </a>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}?archived=1">
+      <i class="bi bi-archive"></i> 查看已归档
+    </a>
+    {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('requirements.new') }}">
+      <i class="bi bi-plus-lg"></i> 新建需求
+    </a>
+  </div>
+</div>
+
+{% if total_n == 0 and not has_filter %}
+<div class="card guide-card mb-3">
+  <div class="card-body d-flex align-items-center gap-3 flex-wrap">
+    <i class="bi bi-lightbulb" style="font-size:22px;color:var(--accent)"></i>
+    <div class="flex-grow-1">
+      <div class="fw-semibold">还没有需求</div>
+      <div class="text-muted small">点击右上角「新建需求」提交第一条；常用场景可在「需求模板」里保存为模板，下次一键预填。提交后由项目经理审核，进度可在本看板实时跟踪。</div>
+    </div>
+    <a class="btn btn-primary" href="{{ url_for('requirements.new') }}"><i class="bi bi-plus-lg"></i> 新建需求</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="boards-grid">
+  <div class="board-col">
+    <div class="board-head"><span>待经理审核</span><span class="badge text-bg-light">{{ totals.collect }}</span></div>
+    {% for r in collect %}{{ req_card(r, show_rejected_badge=True) }}{% else %}
+      <div class="text-muted small text-center py-4">暂无</div>{% endfor %}
+    {% if totals.collect > cap %}<div class="text-muted small text-center py-2">仅显示最近 {{ cap }} 条，可用筛选缩小范围</div>{% endif %}
+  </div>
+
+  <div class="board-col">
+    <div class="board-head"><span>需求池</span><span class="badge text-bg-light">{{ totals.pool }}</span></div>
+    {% for r in pool %}{{ req_card(r) }}{% else %}
+      <div class="text-muted small text-center py-4">暂无</div>{% endfor %}
+    {% if totals.pool > cap %}<div class="text-muted small text-center py-2">仅显示最近 {{ cap }} 条，可用筛选缩小范围</div>{% endif %}
+  </div>
+
+  <div class="board-col">
+    <div class="board-head"><span>进行中</span><span class="badge text-bg-light">{{ totals.doing }}</span></div>
+    {% for r in doing %}{{ req_card(r) }}{% else %}
+      <div class="text-muted small text-center py-4">暂无</div>{% endfor %}
+    {% if totals.doing > cap %}<div class="text-muted small text-center py-2">仅显示最近 {{ cap }} 条，可用筛选缩小范围</div>{% endif %}
+  </div>
+
+  <div class="board-col">
+    <div class="board-head"><span>已完成</span><span class="badge text-bg-light">{{ totals.done }}</span></div>
+    {% for r in done %}{{ req_card(r) }}{% else %}
+      <div class="text-muted small text-center py-4">暂无</div>{% endfor %}
+    {% if totals.done > cap %}<div class="text-muted small text-center py-2">仅显示最近 {{ cap }} 条，可用筛选缩小范围</div>{% endif %}
+  </div>
+
+  <div class="board-col is-delayed">
+    <div class="board-head"><span><i class="bi bi-exclamation-triangle"></i> 已逾期</span><span class="badge text-bg-danger">{{ totals.delayed }}</span></div>
+    {% for r in delayed %}{{ req_card(r) }}{% else %}
+      <div class="text-muted small text-center py-4">暂无</div>{% endfor %}
+    {% if totals.delayed > cap %}<div class="text-muted small text-center py-2">仅显示最近 {{ cap }} 条，可用筛选缩小范围</div>{% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// 看板搜索高亮：仅对纯文本节点做插入 <mark>，绝不解析用户输入为 HTML（防 XSS）
+(function () {
+  var q = {{ (filters.q or '')|tojson }};
+  if (!q) return;
+  var needle = q.toLowerCase();
+  document.querySelectorAll('.board-card').forEach(function (card) {
+    ['req-title-text', 'req-submitter'].forEach(function (cls) {
+      var el = card.querySelector('.' + cls);
+      if (!el) return;
+      var text = el.textContent;
+      if (text.toLowerCase().indexOf(needle) === -1) return;
+      el.textContent = '';            // textContent 赋值会转义，安全
+      var rest = text, i = 0, pos;
+      while ((pos = rest.toLowerCase().indexOf(needle, i)) !== -1) {
+        if (pos > i) el.appendChild(document.createTextNode(rest.slice(i, pos)));
+        var mark = document.createElement('mark');
+        mark.className = 'search-hl';
+        mark.textContent = rest.slice(pos, pos + needle.length);
+        el.appendChild(mark);
+        i = pos + needle.length;
+      }
+      if (i < rest.length) el.appendChild(document.createTextNode(rest.slice(i)));
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}{% if req %}编辑需求 #{{ req.id }}{% else %}新建需求{% endif %} · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}{% if req %}编辑需求 #{{ req.id }}{% else %}新建需求{% endif %}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-body p-4">
+        {% if not req %}
+        <div id="draftBar" class="alert alert-warning py-2 d-none mb-3" role="alert" style="border-radius:8px">
+          <i class="bi bi-clock-history"></i> 检测到未提交的草稿，是否恢复？
+          <button type="button" class="btn btn-sm btn-primary ms-2" id="draftRestore">恢复</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="draftDiscard">丢弃</button>
+        </div>
+        {% endif %}
+        <div class="form-steps mb-3">
+          <span class="done"><i class="bi bi-1-circle-fill"></i> 填写提交</span>
+          <i class="bi bi-chevron-right"></i>
+          <span>经理审核</span>
+          <i class="bi bi-chevron-right"></i>
+          <span>认领拆解</span>
+          <i class="bi bi-chevron-right"></i>
+          <span>完成</span>
+        </div>
+        {# 模板预填选择（仅新建时显示） #}
+        {% if not req and templates %}
+        <div class="mb-3">
+          <label class="form-label">从模板预填（可选）</label>
+          <form method="get" action="{{ url_for('requirements.new') }}" class="d-flex gap-2">
+            <select name="tpl" class="form-select" onchange="this.form.submit()">
+              <option value="">— 不使用模板 —</option>
+              {% for t in templates %}
+              <option value="{{ t.id }}" {% if prefill and request.args.get('tpl')|int == t.id %}selected{% endif %}>{{ t.name }}（{{ t.category }}）</option>
+              {% endfor %}
+            </select>
+          </form>
+          <div class="form-text">选择模板可一键带入标题、分类、优先级与描述，仍可手动修改。</div>
+        </div>
+        {% endif %}
+
+        <form id="reqForm" method="post"
+              action="{{ url_for('requirements.edit', rid=req.id) if req else url_for('requirements.new') }}">
+          <div class="mb-3">
+            <label class="form-label">需求标题 <span class="text-danger">*</span></label>
+            <input name="title" class="form-control form-control-lg" required
+                   value="{% if prefill %}{{ prefill.title }}{% else %}{{ req.title if req else '' }}{% endif %}"
+                   placeholder="一句话说清要做什么">
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-sm-3">
+              <label class="form-label">分类</label>
+              <select name="category" class="form-select">
+                {% for c in CATEGORIES %}
+                <option value="{{ c }}" {% if (prefill and prefill.category == c) or (req and req.category == c) or (not prefill and not req and c == '通用') %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-3">
+              <label class="form-label">优先级</label>
+              <select name="priority" class="form-select">
+                {% for p in PRIORITIES %}
+                <option value="{{ p }}" {% if (prefill and prefill.priority == p) or (req and req.priority == p) or (not prefill and not req and p == '中') %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-3">
+              <label class="form-label">项目</label>
+              <select name="project_id" class="form-select">
+                <option value="">不指定（任一经理论批）</option>
+                {% for p in projects %}
+                <option value="{{ p.id }}" {% if (req and req.project_id == p.id) %}selected{% endif %}>{{ p.name }}{% if not p.is_active %}（已停用）{% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-3">
+              <label class="form-label">期望完成日期</label>
+              <input type="date" name="deadline" class="form-control"
+                     value="{% if req %}{{ req.deadline }}{% endif %}">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label">需求背景 / 描述</label>
+            <textarea name="description" class="form-control" rows="3"
+                      placeholder="为什么要做、要解决什么问题">{% if prefill %}{{ prefill.description }}{% else %}{{ req.description if req else '' }}{% endif %}</textarea>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">应用场景</label>
+            <textarea name="scene" class="form-control" rows="2"
+                      placeholder="在哪里用、面向谁">{% if prefill %}{{ prefill.scene }}{% else %}{{ req.scene if req else '' }}{% endif %}</textarea>
+          </div>
+          <div class="mb-4">
+            <label class="form-label">预期效果</label>
+            <textarea name="expect" class="form-control" rows="2"
+                      placeholder="做完后达到什么效果、如何衡量">{% if prefill %}{{ prefill.expect }}{% else %}{{ req.expect if req else '' }}{% endif %}</textarea>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button class="btn btn-primary px-4" type="submit"><i class="bi bi-check-lg"></i> 提交</button>
+            <a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}">取消</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if not req %}
+<script>
+// 新建需求草稿自动暂存（localStorage）：防止长表单误关丢失
+(function () {
+  var KEY = 'req_draft_v1';
+  var form = document.getElementById('reqForm');
+  if (!form) return;
+  var fields = ['title', 'category', 'priority', 'project_id', 'deadline', 'description', 'scene', 'expect'];
+  var bar = document.getElementById('draftBar');
+  function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function save() {
+    var d = { ts: Date.now() };
+    fields.forEach(function (f) { var el = form.elements[f]; d[f] = el ? el.value : ''; });
+    localStorage.setItem(KEY, JSON.stringify(d));
+  }
+  function clearDraft() { localStorage.removeItem(KEY); }
+  var data = load();
+  {% if not prefill %}
+  if (data && data.title) { bar.classList.remove('d-none'); }
+  {% endif %}
+  document.getElementById('draftRestore').addEventListener('click', function () {
+    if (data) { fields.forEach(function (f) { var el = form.elements[f]; if (el && data[f] != null) el.value = data[f]; }); }
+    bar.classList.add('d-none');
+  });
+  document.getElementById('draftDiscard').addEventListener('click', function () { clearDraft(); bar.classList.add('d-none'); });
+  var t;
+  form.addEventListener('input', function () { clearTimeout(t); t = setTimeout(save, 800); });
+  form.addEventListener('change', save);
+  form.addEventListener('submit', clearDraft);
+})();
+</script>
+{% endif %}
+{% endblock %}

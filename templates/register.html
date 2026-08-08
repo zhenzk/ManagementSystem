@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>注册 · 数字化需求管理系统</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="logo"><i class="bi bi-person-plus"></i></div>
+        <h4>注册账号</h4>
+        <div class="tag">填写工号、姓名与工厂即可开通</div>
+      </div>
+      <div class="auth-body">
+        {% if not allow_register %}
+          <div class="alert alert-warning py-2 mb-3" role="alert" style="border-radius:8px">
+            <i class="bi bi-info-circle"></i> 当前已关闭自助注册，请联系管理员。
+          </div>
+          <a class="btn btn-outline-secondary w-100" href="{{ url_for('auth.login') }}">返回登录</a>
+        {% else %}
+        {% with messages = get_flashed_messages() %}
+          {% for m in messages %}
+            <div class="alert alert-danger py-2 mb-3" role="alert" style="border-radius:8px">
+              <i class="bi bi-exclamation-triangle"></i> {{ m }}
+            </div>
+          {% endfor %}
+        {% endwith %}
+        <form method="post" action="{{ url_for('auth.register') }}">
+          <div class="mb-3">
+            <label class="form-label">工号</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-hash" style="color:var(--muted)"></i></span>
+              <input name="employee_id" class="form-control" placeholder="登录用户名，例如 10086" required autofocus>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">姓名</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-person" style="color:var(--muted)"></i></span>
+              <input name="display_name" class="form-control" placeholder="你的姓名" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">工厂</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-building" style="color:var(--muted)"></i></span>
+              <select name="factory_id" class="form-select" required>
+                <option value="" selected disabled>请选择所在工厂</option>
+                {% for f in factories %}
+                <option value="{{ f.id }}">{{ f.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="mb-4">
+            <label class="form-label">密码</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-lock" style="color:var(--muted)"></i></span>
+              <input name="password" type="password" class="form-control" placeholder="设置登录密码" required>
+            </div>
+          </div>
+          <button class="btn btn-primary w-100 py-2" type="submit">
+            <i class="bi bi-person-plus"></i> 注 册
+          </button>
+        </form>
+        <div class="text-muted small mt-3 text-center">
+          已有账号？<a href="{{ url_for('auth.login') }}" class="fw-semibold">返回登录</a>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+</body>
+</html>

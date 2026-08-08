@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}进度报表 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}进度报表{% endblock %}
+
+{% macro task_state(s) %}{{ {'done':'已完成','doing':'进行中','todo':'待开始'}.get(s, s) }}{% endmacro %}
+
+{% block content %}
+<form method="get" class="card mb-4">
+  <div class="card-body row g-3 align-items-end">
+    <div class="col-auto">
+      <label class="form-label small">报表类型</label>
+      <div class="btn-group" role="group">
+        <a href="?kind=daily&day={{ day }}{% if person %}&person={{ person }}{% endif %}"
+           class="btn btn-sm {% if kind=='daily' %}btn-primary{% else %}btn-outline-primary{% endif %}">每日</a>
+        <a href="?kind=weekly&day={{ day }}{% if person %}&person={{ person }}{% endif %}"
+           class="btn btn-sm {% if kind=='weekly' %}btn-primary{% else %}btn-outline-primary{% endif %}">每周</a>
+      </div>
+    </div>
+    <div class="col-auto">
+      <label class="form-label small">日期</label>
+      <input type="date" name="day" value="{{ day }}" class="form-control form-control-sm">
+    </div>
+    {% if current_user.role != 'member' %}
+    <div class="col-auto">
+      <label class="form-label small">成员</label>
+      <select name="person" class="form-select form-select-sm">
+        <option value="">全部成员</option>
+        {% for m in members %}<option value="{{ m.id }}" {% if person|string == m.id|string %}selected{% endif %}>{{ m.display_name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-auto">
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-funnel"></i> 筛选</button>
+    </div>
+    <div class="col-auto ms-auto d-flex gap-2">
+      <a class="btn btn-sm btn-success" href="{{ url_for('reports.export') }}?kind={{ kind }}&day={{ day }}{% if person %}&person={{ person }}{% endif %}">
+        <i class="bi bi-download"></i> 导出 CSV
+      </a>
+      <a class="btn btn-sm btn-success" href="{{ url_for('reports.export') }}?kind={{ kind }}&day={{ day }}{% if person %}&person={{ person }}{% endif %}&fmt=xlsx">
+        <i class="bi bi-file-earmark-excel"></i> 导出 Excel
+      </a>
+    </div>
+    <div class="col-12 text-muted small">统计区间：{{ sd }} ~ {{ ed }}</div>
+  </div>
+</form>
+
+{% if current_user.role != 'member' and not person %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card text-center py-3"><div class="display-6 fw-bold text-primary">{{ rate }}%</div><div class="text-muted small">项目整体完成率</div></div></div>
+  <div class="col-md-3"><div class="card text-center py-3"><div class="display-6 fw-bold">{{ workload|length }}</div><div class="text-muted small">参与成员</div></div></div>
+  <div class="col-md-3"><div class="card text-center py-3"><div class="display-6 fw-bold">{{ done_tasks|length }}</div><div class="text-muted small">当期完成子任务</div></div></div>
+  <div class="col-md-3"><div class="card text-center py-3"><div class="display-6 fw-bold">{{ new_reqs|length }}</div><div class="text-muted small">当期新增需求</div></div></div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-pie-chart"></i> 需求状态分布</div>
+        <div class="d-flex align-items-center gap-4 flex-wrap">
+          <div class="donut-wrap">{{ status_donut|safe }}</div>
+          <div class="legend flex-1">
+            {% for s, name, color, cnt in status_legend %}
+            <div class="legend-row">
+              <span class="dot" style="background:{{ color }}"></span>
+              <span class="legend-name">{{ name }}</span>
+              <span class="legend-cnt">{{ cnt }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% if workload_bars %}
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-bar-chart"></i> 成员当期完成量</div>
+        {{ workload_bars|safe }}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-check2-circle"></i> 当期完成任务（{{ done_tasks|length }}）</div>
+    {% if done_tasks %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>任务</th><th>所属需求</th><th>负责人</th><th>角色</th><th>完成时间</th></tr></thead>
+        <tbody>
+        {% for t in done_tasks %}
+          <tr><td>{{ t.title }}</td><td>{{ t.requirement.title if t.requirement else '' }}</td>
+              <td>{{ t.assignee.display_name if t.assignee else '未分配' }}</td><td>{{ t.role_tag or '—' }}</td><td class="text-muted small">{{ t.done_at }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-muted small">暂无</div>{% endif %}
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-arrow-repeat"></i> 进行中子任务（{{ doing_tasks|length }}）</div>
+        {% if doing_tasks %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr><th>任务</th><th>负责人</th><th>进度</th><th>截止</th></tr></thead>
+            <tbody>
+            {% for t in doing_tasks %}
+              <tr><td>{{ t.title }}</td><td>{{ t.assignee.display_name if t.assignee else '未分配' }}</td>
+                  <td><div class="progress" style="height:6px"><div class="progress-bar" style="width:{{ t.progress }}%"></div></div><span class="small">{{ t.progress }}%</span></td>
+                  <td class="text-muted small">{{ t.deadline or '—' }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-muted small">暂无</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-hourglass-split"></i> 未开始 / 未完成任务（{{ todo_tasks|length }}）</div>
+        {% if todo_tasks %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr><th>任务</th><th>负责人</th><th>角色</th><th>截止</th></tr></thead>
+            <tbody>
+            {% for t in todo_tasks %}
+              <tr><td>{{ t.title }}</td><td>{{ t.assignee.display_name if t.assignee else '未分配' }}</td>
+                  <td>{{ t.role_tag or '—' }}</td><td class="text-muted small">{{ t.deadline or '—' }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<div class="text-muted small">暂无</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-4">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-clipboard-plus"></i> 当期新增需求（{{ new_reqs|length }}）</div>
+    {% if new_reqs %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>需求</th><th>提交人</th><th>优先级</th><th>状态</th><th>提交时间</th></tr></thead>
+        <tbody>
+        {% for r in new_reqs %}
+          <tr><td><a href="{{ url_for('requirements.detail', rid=r.id) }}">{{ r.title }}</a></td>
+              <td>{{ r.submitter.display_name if r.submitter else '?' }}</td>
+              <td><span class="badge-soft p-{{ r.priority }}">{{ r.priority }}</span></td>
+              <td><span class="badge-soft b-{{ r.status }}">{{ STATUS_NAMES.get(r.status, r.status) }}</span></td>
+              <td class="text-muted small">{{ r.created_at }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<div class="text-muted small">暂无</div>{% endif %}
+  </div>
+</div>
+
+{% if current_user.role != 'member' and not person %}
+<div class="card mt-4">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-person-lines-fill"></i> 人员工作量</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>成员</th><th>岗位</th><th>当期完成</th><th>进行中</th><th>待开始</th></tr></thead>
+        <tbody>
+        {% for u in workload %}
+          <tr><td>{{ u.display_name }}</td><td>{{ u.job_role or '—' }}</td>
+              <td><span class="badge-soft b-done">{{ u.done_cnt }}</span></td>
+              <td><span class="badge-soft b-in_progress">{{ u.doing_cnt }}</span></td>
+              <td><span class="badge-soft b-pending">{{ u.todo_cnt }}</span></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

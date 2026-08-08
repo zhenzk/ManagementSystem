@@ -1,0 +1,18 @@
+# Normalize text files for cross-platform contributors
+* text=auto eol=lf
+
+# Windows launcher should keep CRLF
+*.bat text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.exe binary
+*.db binary
+*.sqlite binary

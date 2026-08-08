@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="60">
+  <title>数据大屏 · {{ APP_TITLE }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <style>
+    body { background:#0b1020; color:#e6ebf5; }
+    .bi-wrap { padding:18px 26px 26px; min-height:100vh; }
+    .bi-head { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #1e2742; padding-bottom:12px; margin-bottom:18px; }
+    .bi-title { font-size:26px; font-weight:800; letter-spacing:2px; }
+    .bi-title .accent { color:var(--accent); }
+    .bi-clock { font-size:15px; color:#9fb0d0; font-variant-numeric:tabular-nums; }
+    .bi-exit { color:#9fb0d0; text-decoration:none; font-size:14px; }
+    .bi-kpi { background:#121a33; border:1px solid #1e2742; border-radius:14px; padding:18px 20px; }
+    .bi-kpi .n { font-size:46px; font-weight:800; line-height:1; }
+    .bi-kpi .l { color:#9fb0d0; font-size:14px; margin-top:8px; }
+    .bi-kpi.k-total .n{color:#60a5fa}.bi-kpi.k-doing .n{color:#a78bfa}
+    .bi-kpi.k-done .n{color:#34d399}.bi-kpi.k-over .n{color:#f87171}
+    .bi-kpi.k-rate .n{color:#fbbf24}
+    .bi-panel { background:#121a33; border:1px solid #1e2742; border-radius:14px; padding:16px 18px; height:100%; }
+    .bi-panel h3 { font-size:15px; color:#cdd9f2; font-weight:700; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+    .bi-panel h3 i { color:var(--accent); }
+    .bi-legend { display:flex; flex-direction:column; gap:8px; }
+    .bi-legend .row2 { display:flex; align-items:center; gap:8px; font-size:14px; }
+    .bi-legend .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+    .bi-legend .cnt { margin-left:auto; font-weight:700; font-variant-numeric:tabular-nums; }
+    .bi-overdue { max-height:260px; overflow:auto; }
+    .bi-overdue .it { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #1a2240; }
+    .bi-overdue .it i { color:#f87171; }
+    .bi-overdue .t { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .bi-overdue .d { color:#9fb0d0; font-size:13px; font-variant-numeric:tabular-nums; }
+    .donut-svg, .hbar-svg { max-width:100%; }
+    ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:#223052;border-radius:4px}
+    .bi-foot { text-align:center; color:#5b6b8c; font-size:12px; margin-top:14px; }
+  </style>
+</head>
+<body>
+<div class="bi-wrap">
+  <div class="bi-head">
+    <div class="bi-title">{{ APP_TITLE }} · <span class="accent">数据大屏</span></div>
+    <div class="d-flex align-items-center gap-4">
+      <div class="bi-clock" id="clock">{{ now }} --:--:--</div>
+      <a class="bi-exit" href="{{ url_for('requirements.dashboard') }}"><i class="bi bi-box-arrow-left"></i> 退出大屏</a>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col"><div class="bi-kpi k-total"><div class="n">{{ d.total }}</div><div class="l">需求总数</div></div></div>
+    <div class="col"><div class="bi-kpi k-doing"><div class="n">{{ d.by_status.in_progress }}</div><div class="l">进行中</div></div></div>
+    <div class="col"><div class="bi-kpi k-done"><div class="n">{{ d.by_status.done }}</div><div class="l">已完成</div></div></div>
+    <div class="col"><div class="bi-kpi k-over"><div class="n">{{ d.overdue|length }}</div><div class="l">已逾期</div></div></div>
+    <div class="col"><div class="bi-kpi k-rate"><div class="n">{{ d.done_rate }}%</div><div class="l">整体完成率</div></div></div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-3">
+      <div class="bi-panel">
+        <h3><i class="bi bi-pie-chart"></i> 状态分布</h3>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+          <div>{{ d.status_donut|safe }}</div>
+          <div class="bi-legend flex-1">
+            {% for s in status_order %}
+            <div class="row2"><span class="dot" style="background:{{ status_colors[s] }}"></span>
+              <span>{{ status_names[s] }}</span><span class="cnt">{{ d.by_status[s] }}</span></div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-3">
+      <div class="bi-panel">
+        <h3><i class="bi bi-bar-chart"></i> 优先级分布</h3>
+        <div class="text-center">{{ prio_donut|safe }}</div>
+      </div>
+    </div>
+    <div class="col-lg-3">
+      <div class="bi-panel">
+        <h3><i class="bi bi-tags"></i> 分类分布</h3>
+        {{ cat_bars|safe }}
+      </div>
+    </div>
+    <div class="col-lg-3">
+      <div class="bi-panel">
+        <h3><i class="bi bi-building"></i> 工厂对比</h3>
+        {{ fr.compare|safe }}
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="bi-panel">
+        <h3><i class="bi bi-exclamation-triangle"></i> 逾期需求（{{ d.overdue|length }}）</h3>
+        <div class="bi-overdue">
+          {% for r in d.overdue %}
+          <div class="it"><i class="bi bi-clock-history"></i>
+            <span class="t">{{ r.title }}</span>
+            <span class="d">期望 {{ r.deadline }}</span></div>
+          {% else %}
+            <div class="text-muted small py-3">暂无逾期需求，状态良好</div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="bi-panel">
+        <h3><i class="bi bi-activity"></i> 本周动态</h3>
+        <div class="bi-legend">
+          <div class="row2"><span class="dot" style="background:#60a5fa"></span> 本周新增 <span class="cnt">{{ d.new_this }}</span></div>
+          <div class="row2"><span class="dot" style="background:#34d399"></span> 本周完成 <span class="cnt">{{ d.done_this }}</span></div>
+          <div class="row2"><span class="dot" style="background:#fbbf24"></span> 整体完成率 <span class="cnt">{{ d.done_rate }}%</span></div>
+          <div class="row2"><span class="dot" style="background:#f87171"></span> 逾期 <span class="cnt">{{ d.overdue|length }}</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bi-foot">数据每 60 秒自动刷新 · 当前为 {{ ROLE_NAMES[current_user.role] }} 视角（仅显示你有权限查看的范围）</div>
+</div>
+
+<script>
+  function tick(){
+    var d=new Date(), p=function(n){return n<10?'0'+n:n;};
+    document.getElementById('clock').textContent =
+      '{{ now }} ' + p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+  }
+  tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

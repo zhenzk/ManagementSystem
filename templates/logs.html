@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}操作日志 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}操作日志{% endblock %}
+
+{% block content %}
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-box-arrow-in-right"></i> 登录日志</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>用户</th><th>账号</th><th>登录时间</th><th>退出时间</th><th>IP</th><th>客户端</th></tr></thead>
+        <tbody>
+        {% for r in login_rows %}
+          <tr>
+            <td>{{ r.name }}</td><td>{{ r.username }}</td>
+            <td class="small">{{ r.login_time or '—' }}</td>
+            <td class="small">{{ r.logout_time or '—' }}</td>
+            <td class="small">{{ r.ip }}</td>
+            <td class="small text-truncate" style="max-width:220px" title="{{ r.user_agent }}">{{ r.user_agent or '—' }}</td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="text-muted small text-center py-3">暂无</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-activity"></i> 操作审计</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>详情</th><th>IP</th></tr></thead>
+        <tbody>
+        {% for r in op_rows %}
+          <tr>
+            <td class="small">{{ r.created_at }}</td>
+            <td>{{ r.name }}</td>
+            <td><span class="badge-soft b-in_progress">{{ r.action }}</span></td>
+            <td>{{ r.detail or '—' }}</td>
+            <td class="small">{{ r.ip }}</td>
+          </tr>
+        {% else %}<tr><td colspan="5" class="text-muted small text-center py-3">暂无</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

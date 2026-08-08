@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}用户管理 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}用户管理{% endblock %}
+
+{% block content %}
+{% set right_col = 'col-12' if not can_manage else 'col-lg-8' %}
+<div class="row g-4">
+  {# 左侧：仅管理员可见的「新增用户 / 角色标签」 #}
+  {% if can_manage %}
+  <div class="col-lg-4">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-person-plus"></i> 新增用户</div>
+        <form method="post" action="{{ url_for('admin.users') }}">
+          <div class="mb-2"><input name="username" class="form-control" placeholder="登录账号" required></div>
+          <div class="mb-2"><input name="password" type="text" class="form-control" placeholder="初始密码（默认 123456）"></div>
+          <div class="mb-2"><input name="display_name" class="form-control" placeholder="显示名称" required></div>
+          <div class="mb-2"><input name="job_role" class="form-control" placeholder="岗位（如 前端/后端）"></div>
+          <div class="mb-2">
+            <select name="factory_id" class="form-select">
+              <option value="">未分配工厂</option>
+              {% for f in factories %}
+              <option value="{{ f.id }}">{{ f.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <select name="role" class="form-select">
+              <option value="member">普通成员</option>
+              <option value="manager">项目经理</option>
+              <option value="admin">系统管理员</option>
+            </select>
+          </div>
+          <button class="btn btn-primary w-100"><i class="bi bi-plus-lg"></i> 创建用户</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-tags"></i> 角色标签</div>
+        <form method="post" action="{{ url_for('admin.roles') }}" class="d-flex gap-2">
+          <input name="name" class="form-control" placeholder="新增标签（如 测试）" required>
+          <button class="btn btn-outline-primary"><i class="bi bi-plus"></i></button>
+        </form>
+        <div class="text-muted small mt-2">用于子任务角色标签，可在需求详情页选择。</div>
+        {% if role_tags %}
+        <div class="mt-3 d-flex flex-wrap gap-2">
+          {% for t in role_tags %}
+          <span class="badge-soft b-pending d-inline-flex align-items-center gap-1">
+            {{ t.name }}
+            <form method="post" action="{{ url_for('admin.delete_role_tag_route', tid=t.id) }}" class="d-inline m-0 p-0 border-0">
+              <button type="submit" class="btn-close" style="font-size:.55rem" title="删除标签"
+                      onclick="return confirm('确认删除标签「{{ t.name }}」？已使用的子任务记录保留原文本。')"></button>
+            </form>
+          </span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="{{ right_col }}">
+    <div class="card">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+          <div class="section-title mb-0"><i class="bi bi-people"></i> 全部用户（{{ users|length }}）</div>
+          {% if current_user.role in ('manager','admin') %}
+          <form method="post" action="{{ url_for('admin.batch_see_all') }}" id="batchSeeAllForm" class="d-flex gap-2 align-items-center">
+            <span class="text-muted small d-none d-sm-inline">勾选左侧成员后批量操作：</span>
+            <button class="btn btn-sm btn-primary" name="action" value="enable" type="submit" onclick="return submitBatch('开启')">
+              <i class="bi bi-eye"></i> 批量开启看全部
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" name="action" value="disable" type="submit" onclick="return submitBatch('关闭')">
+              <i class="bi bi-eye-slash"></i> 批量取消看全部
+            </button>
+          </form>
+          {% endif %}
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr>
+              {% if current_user.role in ('manager','admin') %}<th style="width:34px" class="text-center"><input type="checkbox" id="selectAll" title="全选成员"></th>{% endif %}
+              <th>账号</th><th>名称</th><th>岗位</th><th>工厂</th><th>角色</th><th>审核范围</th><th>看全部</th><th>状态</th><th>操作</th>
+            </tr></thead>
+            <tbody>
+            {% for u in users %}
+              <tr>
+                {% if current_user.role in ('manager','admin') %}
+                <td class="text-center">
+                  {% if u.role == 'member' and u.id != current_user.id %}
+                  <input type="checkbox" class="row-select" name="uids" value="{{ u.id }}">
+                  {% else %}<span class="text-muted">—</span>{% endif %}
+                </td>
+                {% endif %}
+                <td>{{ u.username }}</td>
+                <td>{{ u.display_name }}</td>
+                <td>{{ u.job_role or '—' }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('admin.set_factory', uid=u.id) }}" class="d-flex gap-1">
+                    <select name="factory_id" class="form-select form-select-sm" style="width:130px" onchange="this.form.submit()">
+                      <option value="">未分配</option>
+                      {% for f in factories %}
+                      <option value="{{ f.id }}" {% if u.factory_id == f.id %}selected{% endif %}>{{ f.name }}</option>
+                      {% endfor %}
+                    </select>
+                  </form>
+                </td>
+                <td>
+                  {% if can_manage and u.id != current_user.id %}
+                  <form method="post" action="{{ url_for('admin.change_role_route', uid=u.id) }}">
+                    <select name="role" class="form-select form-select-sm" style="width:118px" onchange="this.form.submit()">
+                      <option value="member" {% if u.role=='member' %}selected{% endif %}>普通成员</option>
+                      <option value="manager" {% if u.role=='manager' %}selected{% endif %}>项目经理</option>
+                      <option value="admin" {% if u.role=='admin' %}selected{% endif %}>系统管理员</option>
+                    </select>
+                  </form>
+                  {% else %}
+                  <span class="badge-soft {% if u.role=='admin' %}b-rejected{% elif u.role=='manager' %}b-in_progress{% else %}b-pending{% endif %}">{{ u.role_name }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if u.role == 'manager' %}
+                    {% if can_manage and u.id != current_user.id %}
+                    <form method="post" action="{{ url_for('admin.set_manager_scope_route', uid=u.id) }}">
+                      <select name="manager_scope" class="form-select form-select-sm" style="width:150px" onchange="this.form.submit()">
+                        <option value="all" {% if u.manager_scope == 'all' %}selected{% endif %}>审核所有项目</option>
+                        <option value="assigned" {% if u.manager_scope == 'assigned' %}selected{% endif %}>仅审核指派项目</option>
+                      </select>
+                    </form>
+                    {% else %}
+                    <span class="badge-soft {% if u.manager_scope == 'all' %}b-in_progress{% else %}b-pending{% endif %}">{{ '审核所有项目' if u.manager_scope == 'all' else '仅审核指派项目' }}</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                </td>
+                <td>{% if u.can_see_all %}<span class="badge-soft b-done">是</span>{% else %}<span class="text-muted">否</span>{% endif %}</td>
+                <td>{% if u.active %}<span class="badge-soft b-done">启用</span>{% else %}<span class="badge-soft b-rejected">禁用</span>{% endif %}</td>
+                <td class="d-flex gap-1 flex-wrap">
+                  {% if can_manage %}
+                  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.edit_user', uid=u.id) }}" title="编辑资料">编辑</a>
+                  {% endif %}
+                  {% if u.id != current_user.id and u.role == 'member' %}
+                  <form method="post" action="{{ url_for('admin.see_all', uid=u.id) }}">
+                    <button class="btn btn-sm btn-outline-info" title="切换看全部工厂">看全部</button>
+                  </form>
+                  {% endif %}
+                  {% if can_manage %}
+                  {% if u.id != current_user.id %}
+                  <form method="post" action="{{ url_for('admin.toggle', uid=u.id) }}">
+                    <button class="btn btn-sm btn-outline-secondary">{% if u.active %}禁用{% else %}启用{% endif %}</button>
+                  </form>
+                  <form method="post" action="{{ url_for('admin.reset', uid=u.id) }}" class="d-flex gap-1">
+                    <input name="password" value="123456" class="form-control form-control-sm" style="width:90px">
+                    <button class="btn btn-sm btn-outline-primary" title="重置密码">重置</button>
+                  </form>
+                  {% else %}<span class="text-muted small">当前账号</span>{% endif %}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if current_user.role in ('manager','admin') %}
+        <script>
+        function submitBatch(action){
+          var form = document.getElementById('batchSeeAllForm');
+          form.querySelectorAll('input[type=hidden][name=uids]').forEach(function(e){ e.remove(); });
+          var checked = document.querySelectorAll('.row-select:checked');
+          if(checked.length===0){ alert('请先勾选要'+action+'的成员'); return false; }
+          checked.forEach(function(c){
+            var inp=document.createElement('input'); inp.type='hidden'; inp.name='uids'; inp.value=c.value; form.appendChild(inp);
+          });
+          return confirm('确定对 '+checked.length+' 名成员'+action+'「看全部工厂」权限？');
+        }
+        var selAll = document.getElementById('selectAll');
+        if(selAll){
+          selAll.addEventListener('change', function(){
+            document.querySelectorAll('.row-select').forEach(function(c){ c.checked = selAll.checked; });
+          });
+        }
+        </script>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

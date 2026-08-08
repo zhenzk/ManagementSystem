@@ -1,0 +1,39 @@
+# -*- coding: utf-8 -*-
+"""应用配置。密钥与数据库均可通过环境变量覆盖，便于不同环境部署。"""
+import os
+import sys
+
+# 读取环境变量前加载 .env（若存在），便于本地/容器内注入配置（如 REQ_MANAGE_DB_URI）
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
+
+# app 包位于 <项目>/app，项目根目录为 <项目>
+# PyInstaller 单文件打包后（sys.frozen），数据应落在 exe 同级目录而非临时解压目录，
+# 否则 data.db 会写到 _MEIPASS 临时目录、重启即丢失。
+if getattr(sys, "frozen", False):
+    PROJECT_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DB_PATH = os.path.join(PROJECT_DIR, "data.db")
+
+
+class Config:
+    # 生产环境务必通过环境变量注入强随机密钥
+    SECRET_KEY = os.environ.get("REQ_MANAGE_SECRET_KEY", "dev-secret-please-change-7b3f2a")
+    SQLALCHEMY_DATABASE_URI = os.environ.get(
+        "REQ_MANAGE_DB_URI", f"sqlite:///{DEFAULT_DB_PATH}"
+    )
+    # 连接层参数（写锁等待 / 存活探测）在 create_app 中按数据库类型动态设置：
+    #   SQLite    -> connect_args={"timeout": 30}（写锁等待）+ pool_pre_ping
+    #   PostgreSQL-> connect_args={"connect_timeout": 10} + pool_pre_ping
+    # 二者 connect_args 键名不同（sqlite=timeout / pg=connect_timeout），不得混用。
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # 上传安全：硬性上限 60MB，超过直接 413，避免超大文件挤占内存/磁盘
+    MAX_CONTENT_LENGTH = 60 * 1024 * 1024
+    # 会话 Cookie 基线（内网 HTTP 环境）
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    APP_TITLE = "数字化需求管理系统"

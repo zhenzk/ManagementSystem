@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}现场快速提报 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}现场快速提报{% endblock %}
+
+{% block content %}
+<div class="mobile-form">
+  {# 模板预填选择 #}
+  {% if templates %}
+  <div class="mb-3">
+    <label class="form-label">常用模板（可选）</label>
+    <select class="form-select form-select-lg" onchange="if(this.value) location.href='/m/new?tpl='+this.value">
+      <option value="">— 不使用模板 —</option>
+      {% for t in templates %}
+      <option value="{{ t.id }}" {% if prefill and request.args.get('tpl')|int == t.id %}selected{% endif %}>{{ t.name }}（{{ t.category }}）</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('requirements.new_mobile') }}">
+    <div class="mb-3">
+      <label class="form-label">分类</label>
+      <select name="category" class="form-select form-select-lg">
+        {% for c in CATEGORIES %}
+        <option value="{{ c }}" {% if (prefill and prefill.category == c) or (not prefill and c == '通用') %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">所属项目</label>
+      <select name="project_id" class="form-select form-select-lg">
+        <option value="">不指定（任一经理论批）</option>
+        {% for p in projects %}
+        <option value="{{ p.id }}">{{ p.name }}{% if not p.is_active %}（已停用）{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">需求标题 <span class="text-danger">*</span></label>
+      <input name="title" class="form-control form-control-lg" required
+             value="{% if prefill %}{{ prefill.title }}{% endif %}"
+             placeholder="一句话说清要做什么">
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-6">
+        <label class="form-label">优先级</label>
+        <select name="priority" class="form-select form-select-lg">
+          {% for p in PRIORITIES %}
+          <option value="{{ p }}" {% if (prefill and prefill.priority == p) or (not prefill and p == '中') %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6">
+        <label class="form-label">期望完成日期</label>
+        <input type="date" name="deadline" class="form-control form-control-lg">
+      </div>
+    </div>
+
+    <div class="mb-4">
+      <label class="form-label">需求背景 / 描述</label>
+      <textarea name="description" class="form-control" rows="4"
+                placeholder="为什么要做、要解决什么问题">{% if prefill %}{{ prefill.description }}{% endif %}</textarea>
+    </div>
+
+    <div class="d-grid gap-2">
+      <button class="btn btn-primary btn-lg" type="submit"><i class="bi bi-check-lg"></i> 提交需求</button>
+      <a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}">取消</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

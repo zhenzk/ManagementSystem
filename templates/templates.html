@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}需求模板 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}需求模板{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h4>需求模板</h4>
+    <div class="sub">把高频需求的结构固化成模板，现场提报时一键预填，降低填写成本。</div>
+  </div>
+  {% if can_manage %}
+  <a class="btn btn-primary" href="{{ url_for('requirements.template_new') }}">
+    <i class="bi bi-plus-lg"></i> 新建模板
+  </a>
+  {% endif %}
+</div>
+
+{% if templates %}
+<div class="row g-3">
+  {% for t in templates %}
+  <div class="col-md-6 col-xl-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge-soft b-approved">{{ t.category }}</span>
+          <span class="badge-soft p-{{ t.priority }}">{{ t.priority }}</span>
+          <span class="ms-auto text-muted small">{{ t.name }}</span>
+        </div>
+        <div class="fw-semibold mb-1">{{ t.title or '（未填标题）' }}</div>
+        <div class="text-muted small text-truncate-2">{{ t.description or '—' }}</div>
+        <div class="d-flex gap-2 mt-3">
+          <a class="btn btn-sm btn-outline-primary"
+             href="{{ url_for('requirements.new', tpl=t.id) }}">
+            <i class="bi bi-arrow-return-right"></i> 用此模板提报
+          </a>
+          {% if can_manage %}
+          <a class="btn btn-sm btn-outline-secondary"
+             href="{{ url_for('requirements.template_edit', tid=t.id) }}">
+            <i class="bi bi-pencil"></i> 编辑
+          </a>
+          <form method="post" action="{{ url_for('requirements.template_delete', tid=t.id) }}"
+                onsubmit="return confirm('确定删除该模板？');" class="d-inline">
+            <button class="btn btn-sm btn-outline-danger" type="submit">
+              <i class="bi bi-trash"></i> 删除
+            </button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  <i class="bi bi-layout-text-window-reverse"></i>
+  <div>暂无模板。{% if can_manage %}点击右上角「新建模板」创建第一个标准模板。{% else %}请联系项目经理创建。{% endif %}</div>
+</div>
+{% endif %}
+{% endblock %}

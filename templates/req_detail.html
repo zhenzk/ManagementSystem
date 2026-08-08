@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% block title %}{{ r.title }} · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}需求详情 #{{ r.id }}{% endblock %}
+
+{% macro status_badge(s) %}<span class="badge-soft b-{{ s }}">{{ STATUS_NAMES.get(s, s) }}</span>{% endmacro %}
+{% macro claim_badge(s) %}<span class="badge-soft {% if s=='confirmed' %}b-done{% elif s=='rejected' %}b-rejected{% else %}b-pending{% endif %}">{{ {'pending':'待确认','confirmed':'已确认','rejected':'已拒绝'}.get(s, s) }}</span>{% endmacro %}
+{% macro task_badge(s) %}<span class="badge-soft {% if s=='done' %}b-done{% elif s=='doing' %}b-in_progress{% else %}b-pending{% endif %}">{{ {'done':'已完成','doing':'进行中','todo':'待开始'}.get(s, s) }}</span>{% endmacro %}
+{% macro can_operate() %}{{ is_leader or current_user.role in ('manager','admin') }}{% endmacro %}
+
+{% block content %}
+<div class="detail-hero">
+  <div>
+    <h4 class="mb-1">{{ r.title }}</h4>
+    <div class="detail-meta">
+      <span>提交人：{{ r.submitter.display_name if r.submitter else '?' }}</span>
+      <span>创建：{{ r.created_at }}</span>
+      {% if r.deadline %}<span>期望完成：{{ r.deadline }}</span>{% endif %}
+      {% if r.reviewed_by and r.reviewer %}<span>审核人：{{ r.reviewer.display_name }} · {{ r.reviewed_at }}</span>{% endif %}
+      {% if r.completed_at %}<span>完成：{{ r.completed_at }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <span class="badge-soft b-approved">分类 {{ r.category or '通用' }}</span>
+    <span class="badge-soft p-{{ r.priority }}">优先级 {{ r.priority }}</span>
+    {% if r.project %}<span class="badge-soft b-in_progress">项目 {{ r.project.name }}</span>{% endif %}
+    {{ status_badge(r.status) }}
+  </div>
+</div>
+
+{% if r.status == 'rejected' and r.reject_reason %}
+  <div class="alert alert-danger py-2"><i class="bi bi-x-circle"></i> 驳回原因：{{ r.reject_reason }}
+    {% if r.submitter_id == current_user.id %}
+      <a class="btn btn-sm btn-outline-danger ms-2" href="{{ url_for('requirements.edit', rid=r.id) }}"><i class="bi bi-pencil"></i> 修改后重提</a>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if r.withdrawn == 1 %}
+  <div class="alert alert-warning py-2"><i class="bi bi-arrow-return-left"></i> 该需求已被提交人撤回
+    {% if r.submitter_id == current_user.id %}
+      <form method="post" action="{{ url_for('requirements.unwithdraw', rid=r.id) }}" class="d-inline">
+        <button class="btn btn-sm btn-outline-warning ms-2">重新提交</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}
+
+<div class="row g-4">
+  <!-- 主栏 -->
+  <div class="col-lg-8">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-card-text"></i> 需求说明</div>
+        <div class="mb-3"><div class="text-muted small">背景 / 描述</div><div>{{ r.description or '—' }}</div></div>
+        {% if r.scene %}<div class="mb-3"><div class="text-muted small">应用场景</div><div>{{ r.scene }}</div></div>{% endif %}
+        {% if r.expect %}<div class="mb-0"><div class="text-muted small">预期效果</div><div>{{ r.expect }}</div></div>{% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-list-check"></i> 子任务分工</div>
+
+        {% if can_operate() %}
+        <form method="post" action="{{ url_for('tasks.new', rid=r.id) }}" class="row g-2 align-items-end mb-3 p-3 rounded" style="background:var(--surface-2);border:1px solid var(--border)">
+          <div class="col-12"><input name="title" class="form-control" placeholder="子任务标题" required></div>
+          <div class="col-6">
+            <select name="assignee_id" class="form-select">
+              <option value="">负责人（可选）</option>
+              {% for m in members %}<option value="{{ m.id }}">{{ m.display_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-6">
+            <select name="role_tag" class="form-select">
+              <option value="">角色标签</option>
+              {% for t in role_tags %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-8"><input name="deliverable" class="form-control" placeholder="交付标准"></div>
+          <div class="col-4"><input type="date" name="deadline" class="form-control"></div>
+          <div class="col-12"><button class="btn btn-primary w-100"><i class="bi bi-plus"></i> 添加子任务</button></div>
+        </form>
+        {% endif %}
+
+        {% for s in subtasks %}
+        <div class="subtask-item">
+          <div class="d-flex justify-content-between align-items-center">
+            <span class="st-title">{{ s.title }}</span>
+            {{ task_badge(s.status) }}
+          </div>
+          <div class="text-muted small mt-1">
+            负责人：{{ s.assignee.display_name if s.assignee else '未分配' }}
+            {% if s.role_tag %}· {{ s.role_tag }}{% endif %}
+            {% if s.deadline %}· 截止 {{ s.deadline }}{% endif %}
+          </div>
+          {% if s.deliverable %}<div class="small text-muted">交付：{{ s.deliverable }}</div>{% endif %}
+          <div class="progress mt-2"><div class="progress-bar" style="width:{{ s.progress }}%"></div></div>
+          {% if s.assignee_id == current_user.id or can_operate() %}
+          <form method="post" action="{{ url_for('tasks.update', sid=s.id) }}" class="row g-2 align-items-end mt-2">
+            <div class="col-5">
+              <select name="status" class="form-select form-select-sm">
+                <option value="todo" {% if s.status=='todo' %}selected{% endif %}>待开始</option>
+                <option value="doing" {% if s.status=='doing' %}selected{% endif %}>进行中</option>
+                <option value="done" {% if s.status=='done' %}selected{% endif %}>已完成</option>
+              </select>
+            </div>
+            <div class="col-4"><input type="number" name="progress" min="0" max="100" value="{{ s.progress }}" class="form-control form-control-sm"></div>
+            <div class="col-3"><button class="btn btn-sm btn-outline-primary w-100">更新</button></div>
+          </form>
+          {% endif %}
+        </div>
+        {% else %}
+          <div class="text-muted small">暂无子任务{% if can_operate() %}，可在上方添加{% endif %}</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card mb-4" id="comments">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-chat-left-text"></i> 讨论区（{{ comments|length }}）</div>
+        <form method="post" action="{{ url_for('requirements.add_comment', rid=r.id) }}" class="mb-3">
+          <textarea name="content" class="form-control" rows="2" placeholder="发表评论…" required></textarea>
+          <div class="text-end mt-2"><button class="btn btn-sm btn-primary">发表评论</button></div>
+        </form>
+        {% if not comments %}<div class="text-muted small">暂无评论</div>{% endif %}
+        {% for c in comments %}
+          <div class="comment-item">
+            <div class="d-flex justify-content-between">
+              <span class="fw-semibold small">{{ c.user.display_name if c.user else '?' }}</span>
+              <span class="text-muted small">{{ c.created_at }}</span>
+            </div>
+            <div class="small mt-1">{{ c.content }}</div>
+            <div class="mt-1">
+              <a class="small text-decoration-none reply-toggle" href="javascript:;" onclick="document.getElementById('rf-{{ c.id }}').classList.toggle('d-none')">回复</a>
+              {% if c.user_id == current_user.id or current_user.role in ('manager','admin') %}
+              <form method="post" action="{{ url_for('requirements.delete_comment', rid=r.id, cid=c.id) }}" class="d-inline">
+                <button class="btn btn-sm btn-link text-danger p-0 ms-2 small">删除</button>
+              </form>
+              {% endif %}
+            </div>
+            <div class="reply-form d-none ms-4 mt-2" id="rf-{{ c.id }}">
+              <form method="post" action="{{ url_for('requirements.add_comment', rid=r.id) }}">
+                <input type="hidden" name="parent_id" value="{{ c.id }}">
+                <textarea name="content" class="form-control form-control-sm" rows="2" placeholder="回复 {{ c.user.display_name if c.user else '' }}…" required></textarea>
+                <button class="btn btn-sm btn-outline-primary mt-1">回复</button>
+              </form>
+            </div>
+            {% if c.replies %}
+              <div class="ms-4 mt-2 border-start ps-3">
+                {% for rep in c.replies %}
+                  <div class="comment-item py-1">
+                    <div class="d-flex justify-content-between">
+                      <span class="fw-semibold small">{{ rep.user.display_name if rep.user else '?' }}</span>
+                      <span class="text-muted small">{{ rep.created_at }}</span>
+                    </div>
+                    <div class="small mt-1">{{ rep.content }}</div>
+                    {% if rep.user_id == current_user.id or current_user.role in ('manager','admin') %}
+                    <form method="post" action="{{ url_for('requirements.delete_comment', rid=r.id, cid=rep.id) }}" class="d-inline">
+                      <button class="btn btn-sm btn-link text-danger p-0 small">删除</button>
+                    </form>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card mb-4" id="attachments">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-paperclip"></i> 附件（{{ attachments|length }}）</div>
+        <form method="post" action="{{ url_for('requirements.upload_attachment', rid=r.id) }}" enctype="multipart/form-data" class="mb-3 d-flex gap-2">
+          <input type="file" name="file" class="form-control form-control-sm" required>
+          <button class="btn btn-sm btn-primary">上传</button>
+        </form>
+        {% if not attachments %}<div class="text-muted small">暂无附件</div>{% else %}
+          <ul class="list-unstyled mb-0">
+          {% for a in attachments %}
+            <li class="d-flex justify-content-between align-items-center border-top py-2 gap-2">
+              <a href="{{ url_for('requirements.download_attachment', aid=a.id) }}" class="text-decoration-none text-truncate">{{ a.filename }}</a>
+              <span class="text-muted small flex-shrink-0">{{ a.human }} · {{ a.created_at }}</span>
+              {% if a.user_id == current_user.id or current_user.role in ('manager','admin') %}
+              <form method="post" action="{{ url_for('requirements.delete_attachment', aid=a.id) }}" class="d-inline flex-shrink-0">
+                <button class="btn btn-sm btn-link text-danger p-0 small">删除</button>
+              </form>
+              {% endif %}
+            </li>
+          {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- 侧栏：审批 / 认领 -->
+  <div class="col-lg-4">
+    {% if can_review %}
+    <div class="card mb-4 border-primary">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-shield-check"></i> 经理审批</div>
+        <form method="post" action="{{ url_for('requirements.review', rid=r.id) }}">
+          <label class="form-label small">审核意见（驳回时必填原因）</label>
+          <textarea name="reason" class="form-control mb-2" rows="2" placeholder="如驳回，请填写原因"></textarea>
+          <div class="d-flex gap-2">
+            <button name="action" value="approve" class="btn btn-success flex-fill"><i class="bi bi-check-lg"></i> 通过</button>
+            <button name="action" value="reject" class="btn btn-danger flex-fill"><i class="bi bi-x-lg"></i> 驳回</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% elif r.status == 'pending' %}
+    <div class="card mb-4 border-warning">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-shield-check"></i> 经理审批</div>
+        {% if project_managers %}
+          <div class="text-muted small">该需求归属「{{ r.project.name }}」项目，由负责经理
+            <b>{{ project_managers|map(attribute='display_name')|join('、') }}</b> 审核（你没有该项目的审批权限）。</div>
+        {% else %}
+          <div class="text-muted small">该需求未指定项目，待「审核所有项目」的经理 / 管理员审核。</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can_finish %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="{{ url_for('requirements.finish', rid=r.id) }}">
+          <button class="btn btn-primary w-100"><i class="bi bi-flag"></i> 标记需求完成</button>
+          <div class="text-muted small mt-2 text-center">需所有子任务已完成</div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-people"></i> 认领与协同</div>
+
+        {% if r.status in ('approved','in_progress') and not my_claim %}
+        <form method="post" action="{{ url_for('claims.claim', rid=r.id) }}" class="mb-3">
+          <button class="btn btn-primary w-100"><i class="bi bi-hand-index-thumb"></i> 认领 / 申请协同</button>
+        </form>
+        {% endif %}
+
+        {% if not claims %}
+          <div class="text-muted small">尚无认领人</div>
+        {% else %}
+          {% for c in claims %}
+          <div class="d-flex align-items-center justify-content-between border-top py-2">
+            <div>
+              <span class="fw-semibold">{{ c.user.display_name if c.user else '?' }}</span>
+              {% if c.is_leader %}<span class="badge-soft b-in_progress">主认领人</span>{% endif %}
+              {{ claim_badge(c.status) }}
+            </div>
+            {% if c.status == 'pending' and (is_leader or current_user.role in ('manager','admin')) %}
+            <form method="post" action="{{ url_for('claims.decide', cid=c.id) }}" class="d-flex gap-1">
+              <button name="action" value="confirm" class="btn btn-sm btn-outline-success">确认</button>
+              <button name="action" value="reject" class="btn btn-sm btn-outline-secondary">拒绝</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    {% if can_withdraw or can_delete %}
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-sliders"></i> 需求操作</div>
+        {% if can_withdraw %}
+        <form method="post" action="{{ url_for('requirements.withdraw', rid=r.id) }}">
+          <button class="btn btn-outline-warning w-100 mb-2"><i class="bi bi-arrow-return-left"></i> 撤回需求</button>
+        </form>
+        {% endif %}
+        {% if can_delete %}
+        <form method="post" action="{{ url_for('requirements.soft_delete', rid=r.id) }}"
+              onsubmit="return confirm('确认删除该需求？删除后可在回收站恢复。');">
+          <button class="btn btn-outline-danger w-100"><i class="bi bi-trash"></i> 删除需求</button>
+        </form>
+        {% endif %}
+        {% if can_archive %}
+        {% if r.archived %}
+        <form method="post" action="{{ url_for('requirements.unarchive', rid=r.id) }}">
+          <button class="btn btn-outline-secondary w-100"><i class="bi bi-arrow-counterclockwise"></i> 取消归档</button>
+        </form>
+        {% else %}
+        <form method="post" action="{{ url_for('requirements.archive', rid=r.id) }}"
+              onsubmit="return confirm('归档后该需求不再出现在看板/报表，是否继续？');">
+          <button class="btn btn-outline-secondary w-100"><i class="bi bi-archive"></i> 归档需求</button>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

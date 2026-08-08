@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}系统设置 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}系统设置{% endblock %}
+
+{% macro sw(name, label, desc, checked) %}
+<div class="d-flex justify-content-between align-items-center py-3 border-bottom">
+  <div>
+    <div class="fw-semibold">{{ label }}</div>
+    <div class="text-muted small">{{ desc }}</div>
+  </div>
+  <div class="form-check form-switch m-0">
+    <input class="form-check-input" type="checkbox" role="switch" name="{{ name }}"
+           id="{{ name }}" {% if checked %}checked{% endif %} style="width:40px;height:22px">
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-gear"></i> 注册与审批</div>
+        <form method="post">
+          {{ sw("allow_register", "允许自助注册", "开启后，登录页显示注册入口，员工可用工号自助开通账号。", allow_register) }}
+          {{ sw("register_default_approver", "注册默认可审批", "开启后，自助注册的账号默认拥有项目经理权限（可审核需求）。", register_default_approver) }}
+          {{ sw("register_auto_approve", "自动审批", "开启后，普通成员提交的需求无需经理审核，自动通过进入需求池。", register_auto_approve) }}
+          <div class="mt-4">
+            <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg"></i> 保存设置</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-info-circle"></i> 说明</div>
+        <div class="text-muted small lh-lg">
+          · 自助注册的账号默认角色为 <b>普通成员</b>，仅能提交需求、查看需求进度。<br>
+          · 勾选「注册默认可审批」后，新账号变为 <b>项目经理</b>，可审核他人需求。<br>
+          · 勾选「自动审批」后，普通成员提交的需求 <b>自动通过</b>，跳过经理审核环节。<br>
+          · 以上开关仅管理员可配置。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-8">
+    <div class="card border-secondary-subtle">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-broadcast"></i> 消息推送（预留接口）
+          <span class="badge text-bg-secondary rounded-pill ms-1">暂未启用</span></div>
+        <div class="text-muted small mb-3">用于后续接入企业微信 / 钉钉群机器人 webhook。当前为预留，默认关闭、不会发送任何消息；配置好并开启后，催办等动作会自动推送群消息。</div>
+        <form method="post">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label small">推送类型</label>
+              <select class="form-select form-select-sm" name="webhook_type">
+                <option value="wecom" {% if webhook_type=='wecom' %}selected{% endif %}>企业微信</option>
+                <option value="dingtalk" {% if webhook_type=='dingtalk' %}selected{% endif %}>钉钉</option>
+              </select>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small">机器人 Webhook 地址</label>
+              <input type="text" class="form-control form-control-sm" name="webhook_url"
+                     value="{{ webhook_url }}" placeholder="https://...">
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="webhook_enabled"
+                       id="webhook_enabled" {% if webhook_enabled %}checked{% endif %} style="width:40px;height:22px">
+                <label class="form-check-label" for="webhook_enabled">启用 webhook 推送（开启后将向上述地址发送群消息）</label>
+              </div>
+            </div>
+            <div class="col-12">
+              <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg"></i> 保存设置</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

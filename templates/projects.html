@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}项目 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}项目（按项目指派审批经理）{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  {% if can_create %}
+  <div class="col-lg-4">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-folder-plus"></i> 新建项目</div>
+        <form method="post" action="{{ url_for('admin.projects') }}">
+          <div class="mb-2">
+            <label class="form-label">项目名称 <span class="text-danger">*</span></label>
+            <input name="name" class="form-control" placeholder="如 设备管理" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">说明</label>
+            <textarea name="description" class="form-control" rows="2" placeholder="项目范围 / 备注"></textarea>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">负责审批经理（可多选）</label>
+            <select name="manager_ids" class="form-select" multiple size="5">
+              {% for m in managers %}
+              <option value="{{ m.id }}">{{ m.display_name }}{% if m.manager_scope == 'assigned' %}（仅审核指派）{% endif %}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text">该项目下的需求由所选经理审核；可指派多人，提交时一并通知。创建者自动成为负责经理。</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">归属工厂（可选）</label>
+            <select name="factory_id" class="form-select">
+              <option value="">不限定</option>
+              {% for f in factories %}
+              <option value="{{ f.id }}">{{ f.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <button class="btn btn-primary w-100"><i class="bi bi-plus-lg"></i> 创建项目</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="{{ 'col-lg-8' if can_create else 'col-12' }}">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-folder2-open"></i> 全部项目（{{ projects|length }}）</div>
+        {% if not projects %}
+          <div class="text-muted small">暂无项目。创建项目后，可在提报需求时指定项目，由该项目负责经理审核。</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr>
+              <th>项目</th><th>负责审批经理</th><th>成员</th><th>工厂</th><th>需求数</th><th>状态</th><th>操作</th>
+            </tr></thead>
+            <tbody>
+            {% for p in projects %}
+              <tr>
+                <td>
+                  <a class="fw-semibold text-decoration-none" href="{{ url_for('admin.project_detail', pid=p.id) }}">{{ p.name }}</a>
+                  {% if p.description %}<div class="text-muted small">{{ p.description }}</div>{% endif %}
+                </td>
+                <td>
+                  {% if can_manage %}
+                  <form method="post" action="{{ url_for('admin.project_set_managers', pid=p.id) }}">
+                    <select name="manager_ids" class="form-select form-select-sm" multiple size="3" onchange="this.form.submit()">
+                      {% for m in managers %}
+                      <option value="{{ m.id }}" {% if m in p.managers %}selected{% endif %}>{{ m.display_name }}{% if m.manager_scope == 'assigned' %}（仅指派）{% endif %}</option>
+                      {% endfor %}
+                    </select>
+                  </form>
+                  {% else %}
+                    {{ p.manager_names }}
+                  {% endif %}
+                </td>
+                <td>
+                  {% if can_manage %}{{ p.member_names }}{% else %}{{ p.members|length }} 人{% endif %}
+                </td>
+                <td>{% if p.factory_id %}{{ factories|selectattr('id','equalto',p.factory_id)|map(attribute='name')|first or '?' }}{% else %}<span class="text-muted">不限</span>{% endif %}</td>
+                <td>{{ p.requirements.filter_by(is_deleted=0, archived=0).count() }}</td>
+                <td>{% if p.is_active %}<span class="badge-soft b-done">启用</span>{% else %}<span class="badge-soft b-rejected">停用</span>{% endif %}</td>
+                <td>
+                  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.project_detail', pid=p.id) }}">查看</a>
+                  {% if can_manage %}
+                  <form method="post" action="{{ url_for('admin.project_toggle', pid=p.id) }}" class="d-inline">
+                    <button class="btn btn-sm btn-outline-secondary">{% if p.is_active %}停用{% else %}启用{% endif %}</button>
+                  </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        <div class="text-muted small mt-2">
+          说明：所有项目经理均可查看项目目录并创建项目；<b>仅审核指派项目</b>的经理只对被指派的项目有管理权限，其余项目仅可查看维护概览。一个项目可指派多名负责经理，也可指派多名<b>成员</b>（成员跨厂可见该项目需求）。点击项目名称进入维护情况。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>出错了 · 数字化需求管理系统</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-card" style="max-width:440px">
+      <div class="auth-head"><i class="bi bi-exclamation-octagon"></i><h4 class="mt-2 mb-0 fw-bold">页面无法访问</h4></div>
+      <div class="auth-body text-center">
+        <p class="mb-1">{{ msg or '发生了一个错误' }}</p>
+        <div class="text-muted small">如持续出现，请联系系统管理员。</div>
+        <a href="{{ url_for('requirements.dashboard') }}" class="btn btn-primary w-100 mt-3">
+          <i class="bi bi-house"></i> 返回仪表盘
+        </a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,408 @@
+# -*- coding: utf-8 -*-
+from datetime import date
+
+from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
+from flask_login import login_required, current_user
+
+from app.utils import role_required, now_str
+from app.extensions import db
+from app.services import user_service
+from app.services import settings_service as ss
+from app.services import requirement_repo as rq
+from app.services.requirement_repo import STATUS_ORDER
+from app.services.visibility import _sees_all
+from app.models import User, LoginLog, OpLog, Factory, RoleTag, Project, Requirement
+
+bp = Blueprint("admin", __name__, url_prefix="")
+
+
+@bp.route("/users", methods=["GET", "POST"])
+@login_required
+@role_required("admin", "manager")
+def users():
+    if request.method == "POST":
+        # 创建用户仅管理员可操作（经理只做授权）
+        if current_user.role != "admin":
+            abort(403)
+        try:
+            user_service.create_user(
+                request.form.get("username"), request.form.get("password"),
+                request.form.get("display_name"), request.form.get("role", "member"),
+                request.form.get("job_role", ""),
+                request.form.get("factory_id") or None)
+            flash("用户已创建")
+        except ValueError as e:
+            flash(str(e))
+        return redirect(url_for("admin.users"))
+    ulist = User.query.order_by(User.id).all()
+    factories = Factory.query.order_by(Factory.name).all()
+    role_tags = RoleTag.query.order_by(RoleTag.id).all()
+    return render_template("users.html", users=ulist, factories=factories,
+                           role_tags=role_tags,
+                           can_manage=current_user.role == "admin")
+
+
+@bp.route("/settings", methods=["GET", "POST"])
+@login_required
+@role_required("admin")
+def settings():
+    if request.method == "POST":
+        ss.set_setting("allow_register", "1" if request.form.get("allow_register") else "0")
+        ss.set_setting("register_default_approver", "1" if request.form.get("register_default_approver") else "0")
+        ss.set_setting("register_auto_approve", "1" if request.form.get("register_auto_approve") else "0")
+        # 消息推送（预留接口，默认关闭）
+        ss.set_setting("webhook_enabled", "1" if request.form.get("webhook_enabled") else "0")
+        ss.set_setting("webhook_type", request.form.get("webhook_type") or "wecom")
+        ss.set_setting("webhook_url", (request.form.get("webhook_url") or "").strip())
+        flash("设置已保存")
+        return redirect(url_for("admin.settings"))
+    return render_template("settings.html",
+        allow_register=ss.get_bool("allow_register", True),
+        register_default_approver=ss.get_bool("register_default_approver"),
+        register_auto_approve=ss.get_bool("register_auto_approve"),
+        webhook_enabled=ss.get_bool("webhook_enabled"),
+        webhook_type=ss.get_str("webhook_type") or "wecom",
+        webhook_url=ss.get_str("webhook_url"))
+
+
+@bp.route("/factories", methods=["GET", "POST"])
+@login_required
+@role_required("admin")
+def factories():
+    if request.method == "POST":
+        name = (request.form.get("name") or "").strip()
+        code = (request.form.get("code") or "").strip()
+        if not name:
+            flash("工厂名称不能为空")
+        elif Factory.query.filter_by(name=name).first():
+            flash("该工厂已存在")
+        else:
+            db.session.add(Factory(name=name, code=code, created_at=now_str()))
+            db.session.commit()
+            flash(f"工厂「{name}」已添加")
+        return redirect(url_for("admin.factories"))
+    flist = Factory.query.order_by(Factory.name).all()
+    return render_template("factories.html", factories=flist)
+
+
+# --------------------------------------------------------------------------- #
+# 项目管理（按项目指派多名审批经理）：admin + 审核所有项目的经理可管理；
+# 所有经理可见项目目录并可创建项目；成员仅可见自己归属的项目。
+# --------------------------------------------------------------------------- #
+def _can_manage_projects():
+    return (current_user.role == "admin"
+            or (current_user.role == "manager" and current_user.reviews_all_projects))
+
+
+def can_manage_project(user, project):
+    """某用户能否管理（改负责经理 / 启停）指定项目。
+    admin 恒可；审核所有项目的经理可；被指派为该项目负责经理的经理可。"""
+    if user.role == "admin":
+        return True
+    if user.role == "manager" and user.reviews_all_projects:
+        return True
+    if user.role == "manager" and user in project.managers:
+        return True
+    return False
+
+
+def _can_view_directory(user):
+    """项目目录是否对用户可见：经理/管理员恒可见；成员仅在有归属项目时可见。"""
+    return user.role in ("admin", "manager")
+
+
+@bp.route("/projects", methods=["GET", "POST"])
+@login_required
+def projects():
+    if not _can_view_directory(current_user):
+        if not current_user.member_projects:
+            abort(403)
+    if request.method == "POST":
+        if current_user.role not in ("admin", "manager"):
+            abort(403)
+        name = (request.form.get("name") or "").strip()
+        if not name:
+            flash("项目名称不能为空")
+        elif Project.query.filter_by(name=name).first():
+            flash("该项目已存在")
+        else:
+            fid = request.form.get("factory_id") or None
+            p = Project(
+                name=name,
+                description=(request.form.get("description") or "").strip(),
+                factory_id=int(fid) if fid else None,
+                active=1, created_at=now_str(),
+            )
+            db.session.add(p)  # 先入会话，再追加多对多关系，避免 transient 对象 autoflush 告警
+            # 指派多名负责审批经理（去重，避免重复条目触发唯一约束）
+            seen = set()
+            for mid in request.form.getlist("manager_ids"):
+                try:
+                    mid_i = int(mid)
+                    if mid_i in seen:
+                        continue
+                    seen.add(mid_i)
+                    m = db.session.get(User, mid_i)
+                    if m and m.role == "manager":
+                        p.managers.append(m)
+                except ValueError:
+                    pass
+            # 创建者若是经理，自动成为该项目负责经理，使其可管理自己创建的项目
+            if current_user.role == "manager" and current_user.id not in seen:
+                p.managers.append(current_user)
+            db.session.commit()
+            flash(f"项目「{name}」已创建")
+        return redirect(url_for("admin.projects"))
+    if current_user.role in ("admin", "manager"):
+        plist = Project.query.order_by(Project.active.desc(), Project.name).all()
+    else:
+        plist = list(current_user.member_projects)
+    managers = User.query.filter_by(role="manager", active=1).order_by(User.display_name).all()
+    members = User.query.filter_by(active=1).order_by(User.display_name).all()
+    factories = Factory.query.order_by(Factory.name).all()
+    can_create = current_user.role in ("admin", "manager")
+    return render_template("projects.html", projects=plist, managers=managers,
+                           members=members, factories=factories,
+                           can_create=can_create, can_manage=_can_manage_projects())
+
+
+@bp.route("/projects/<int:pid>", methods=["GET"])
+@login_required
+def project_detail(pid):
+    p = Project.query.get_or_404(pid)
+    # 成员仅能看自己归属的项目；经理/管理员恒可见目录并进入
+    if current_user.role not in ("admin", "manager") and p not in current_user.member_projects:
+        abort(403)
+    can_manage = can_manage_project(current_user, p)
+    can_view_content = can_manage or (p in current_user.member_projects) or _sees_all(current_user)
+
+    # 维护概览（聚合指标，任何可见者都能看，不含需求明细内容）
+    base = Requirement.query.filter(
+        Requirement.project_id == pid,
+        Requirement.is_deleted != 1,
+        Requirement.withdrawn != 1,
+        Requirement.archived != 1,
+    )
+    total = base.count()
+    by_status = {s: base.filter_by(status=s).count() for s in STATUS_ORDER}
+    today = date.today().isoformat()
+    delayed = base.filter(Requirement.status.notin_(["done", "rejected"]),
+                          Requirement.deadline.isnot(None),
+                          Requirement.deadline < today).count()
+    rate = round(by_status["done"] * 100 / total, 1) if total else 0
+
+    # 需求明细仅对有权限者展示（成员/负责经理/审核所有项目者/管理员）
+    content_reqs = []
+    if can_view_content:
+        content_reqs = (rq.active_scope(current_user)
+                        .filter(Requirement.project_id == pid)
+                        .order_by(Requirement.id.desc()).limit(50).all())
+
+    factories = Factory.query.order_by(Factory.name).all()
+    managers = User.query.filter_by(role="manager", active=1).order_by(User.display_name).all()
+    members = User.query.filter_by(role="member", active=1).order_by(User.display_name).all()
+    return render_template("project_detail.html",
+                           project=p, total=total, by_status=by_status, delayed=delayed,
+                           rate=rate, content_reqs=content_reqs, can_manage=can_manage,
+                           can_view_content=can_view_content, factories=factories,
+                           managers=managers, members=members)
+
+
+@bp.route("/projects/<int:pid>/managers", methods=["POST"])
+@login_required
+def project_set_managers(pid):
+    p = Project.query.get_or_404(pid)
+    if not can_manage_project(current_user, p):
+        abort(403)
+    p.managers = []
+    seen = set()
+    for mid in request.form.getlist("manager_ids"):
+        try:
+            mid_i = int(mid)
+            if mid_i in seen:
+                continue
+            seen.add(mid_i)
+            m = db.session.get(User, mid_i)
+            if m and m.role == "manager":
+                p.managers.append(m)
+        except ValueError:
+            pass
+    db.session.commit()
+    flash("已更新项目负责经理")
+    return redirect(url_for("admin.project_detail", pid=pid))
+
+
+@bp.route("/projects/<int:pid>/members", methods=["POST"])
+@login_required
+def project_set_members(pid):
+    p = Project.query.get_or_404(pid)
+    if not can_manage_project(current_user, p):
+        abort(403)
+    p.members = []
+    seen = set()
+    for uid in request.form.getlist("member_ids"):
+        try:
+            uid_i = int(uid)
+            if uid_i in seen:
+                continue
+            seen.add(uid_i)
+            u = db.session.get(User, uid_i)
+            if u and u.role == "member":
+                p.members.append(u)
+        except ValueError:
+            pass
+    db.session.commit()
+    flash("已更新项目成员")
+    return redirect(url_for("admin.project_detail", pid=pid))
+
+
+@bp.route("/projects/<int:pid>/toggle", methods=["POST"])
+@login_required
+def project_toggle(pid):
+    p = Project.query.get_or_404(pid)
+    if not can_manage_project(current_user, p):
+        abort(403)
+    p.active = 1 - p.active
+    db.session.commit()
+    flash("已停用项目" if p.active == 0 else "已启用项目")
+    return redirect(url_for("admin.project_detail", pid=pid))
+
+
+@bp.route("/users/<int:uid>/scope", methods=["POST"])
+@login_required
+@role_required("admin")
+def set_manager_scope_route(uid):
+    try:
+        user_service.set_manager_scope(uid, request.form.get("manager_scope"), current_user.id)
+        flash("已更新经理审核范围")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/factory", methods=["POST"])
+@login_required
+@role_required("admin")
+def set_factory(uid):
+    try:
+        user_service.set_factory(uid, request.form.get("factory_id"))
+        flash("工厂已更新")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/seeall", methods=["POST"])
+@login_required
+@role_required("admin", "manager")
+def see_all(uid):
+    try:
+        u = user_service.toggle_see_all(uid, current_user.id)
+        flash("已开启看全部工厂" if u.can_see_all else "已关闭看全部工厂")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/batch_seeall", methods=["POST"])
+@login_required
+@role_required("admin", "manager")
+def batch_see_all():
+    uids = request.form.getlist("uids")
+    action = request.form.get("action")
+    value = 1 if action == "enable" else 0
+    try:
+        n = user_service.batch_set_see_all(uids, value, current_user.id)
+        flash(f"已为 {n} 名成员{'开启' if value else '关闭'}看全部工厂")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/toggle", methods=["POST"])
+@login_required
+@role_required("admin")
+def toggle(uid):
+    try:
+        user_service.toggle_active(uid, current_user.id)
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/reset", methods=["POST"])
+@login_required
+@role_required("admin")
+def reset(uid):
+    new_pwd = request.form.get("password") or "123456"
+    user_service.reset_password(uid, new_pwd)
+    flash(f"密码已重置为：{new_pwd}")
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/roles", methods=["POST"])
+@login_required
+@role_required("admin", "manager")
+def roles():
+    try:
+        user_service.add_role_tag(request.form.get("name"))
+    except ValueError as e:
+        flash(str(e))
+    return redirect(request.referrer or url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/role", methods=["POST"])
+@login_required
+@role_required("admin")
+def change_role_route(uid):
+    try:
+        user_service.change_role(uid, request.form.get("role"), current_user.id)
+        flash("角色已更新")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:uid>/edit", methods=["GET", "POST"])
+@login_required
+@role_required("admin")
+def edit_user(uid):
+    user = User.query.get_or_404(uid)
+    if request.method == "POST":
+        try:
+            user_service.update_user(uid, request.form.get("display_name"),
+                                     request.form.get("job_role"))
+            flash("用户信息已更新")
+        except ValueError as e:
+            flash(str(e))
+        return redirect(url_for("admin.users"))
+    return render_template("user_edit.html", u=user)
+
+
+@bp.route("/roles/<int:tid>/delete", methods=["POST"])
+@login_required
+@role_required("admin", "manager")
+def delete_role_tag_route(tid):
+    try:
+        user_service.delete_role_tag(tid)
+        flash("标签已删除")
+    except ValueError as e:
+        flash(str(e))
+    return redirect(url_for("admin.users"))
+
+
+@bp.route("/logs")
+@login_required
+@role_required("manager", "admin")
+def logs():
+    login_rows, op_rows = [], []
+    for lg in LoginLog.query.order_by(LoginLog.id.desc()).limit(200).all():
+        u = db.session.get(User, lg.user_id)
+        login_rows.append({"login_time": lg.login_time, "logout_time": lg.logout_time,
+                           "ip": lg.ip, "user_agent": lg.user_agent,
+                           "name": u.display_name if u else "?", "username": u.username if u else "?"})
+    for o in OpLog.query.order_by(OpLog.id.desc()).limit(200).all():
+        u = db.session.get(User, o.user_id) if o.user_id else None
+        op_rows.append({"created_at": o.created_at, "action": o.action, "detail": o.detail,
+                        "ip": o.ip, "name": u.display_name if u else "系统"})
+    return render_template("logs.html", login_rows=login_rows, op_rows=op_rows)

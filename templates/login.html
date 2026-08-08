@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>登录 · 数字化需求管理系统</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="logo"><i class="bi bi-kanban2"></i></div>
+        <h4>数字化需求管理系统</h4>
+        <div class="tag">需求提报 · 审核 · 协同 · 看板 · 报表</div>
+      </div>
+      <div class="auth-body">
+        {% with messages = get_flashed_messages() %}
+          {% for m in messages %}
+            <div class="alert alert-danger py-2 mb-3" role="alert" style="border-radius:8px">
+              <i class="bi bi-exclamation-triangle"></i> {{ m }}
+            </div>
+          {% endfor %}
+        {% endwith %}
+        <form method="post" action="{{ url_for('auth.login') }}">
+          <div class="mb-3">
+            <label class="form-label">用户名 / 工号</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-person" style="color:var(--muted)"></i></span>
+              <input name="username" class="form-control" placeholder="请输入用户名或工号" required autofocus>
+            </div>
+          </div>
+          <div class="mb-4">
+            <label class="form-label">密码</label>
+            <div class="input-group">
+              <span class="input-group-text" style="border-color:var(--border-2);background:var(--surface-2)"><i class="bi bi-lock" style="color:var(--muted)"></i></span>
+              <input name="password" type="password" class="form-control" placeholder="请输入密码" required>
+            </div>
+          </div>
+          <button class="btn btn-primary w-100 py-2" type="submit">
+            <i class="bi bi-box-arrow-in-right"></i> 登 录
+          </button>
+        </form>
+        <div class="text-muted small mt-3 text-center">
+          默认管理员 admin / admin123 ｜ 项目经理 manager / manager123
+        </div>
+        {% if allow_register %}
+        <div class="text-center mt-2">
+          <a href="{{ url_for('auth.register') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-person-plus"></i> 注册新账号
+          </a>
+        </div>
+        {% endif %}
+        <div class="text-center mt-2">
+          <a href="{{ url_for('auth.forgot_password') }}" class="text-decoration-none small">忘记密码？</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+</body>
+</html>

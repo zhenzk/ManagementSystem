@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""版本化数据库迁移：替代手写 _migrate 的脆弱 ALTER。
+
+每次结构变更只需：
+1. 在 CURRENT_VERSION 自增；
+2. 在 _ensure_columns 中补充新表的 ALTER（新表由 create_all 建，只需补旧表的列）。
+迁移记录存于 schema_migrations 表，可安全重放、不会重复执行。
+
+当前版本 v6
+- v1 多工厂：users(factory_id/can_see_all)、requirements(factory_id)、播种默认工厂
+- v2 协作+可靠性：
+  * 新表 comments / attachments（由 create_all 自动建）
+  * requirements(is_deleted/deleted_at/withdrawn)
+  * users(security_question/security_answer/force_reset/failed_attempts/locked_until)
+- v3 事业部推广（阶段2）：
+  * 新表 req_templates（需求模板，由 create_all 自动建）
+  * requirements(category, last_reminded_at)
+- v4 按项目分派经理 + 经理权限分级：
+  * 新表 projects（由 create_all 自动建）
+  * requirements(project_id)
+  * users(manager_level)  // senior(大权限)/normal(小权限)，默认 senior 兼容旧数据
+- v5 经理审核范围重构（去掉"大/小权限"命名，支持项目多经理）：
+  * users.manager_level 改名为 manager_scope（all=审核所有项目 / assigned=仅审核指派项目；
+    senior→all、normal→assigned），旧列删除；
+  * projects.manager_id（单列）改为 project_managers 关联表（多对多），旧 manager_id 写入关联表后删除；
+  * 审核/可见逻辑统一为：all 经理审+看全部，assigned 经理仅限被指派项目。
+- v6 项目级成员权限 + 需求归档：
+  * 新表 project_members（成员归属项目，由 create_all 自动建）；
+  * requirements(archived)  // 1=已归档（冷数据，默认不出现在看板/报表）。
+"""
+from sqlalchemy import inspect as sa_inspect, text
+
+from app.extensions import db
+from app.utils import now_str
+
+CURRENT_VERSION = 6
+
+
+def _ensure_columns():
+    insp = sa_inspect(db.engine)
+
+    # users 补齐列
+    ucols = {c["name"] for c in insp.get_columns("users")}
+    user_cols = {
+        "factory_id": "INTEGER",
+        "can_see_all": "INTEGER DEFAULT 0",
+        "security_question": "VARCHAR(128) DEFAULT ''",
+        "security_answer": "VARCHAR(128) DEFAULT ''",
+        "force_reset": "INTEGER DEFAULT 0",
+        "failed_attempts": "INTEGER DEFAULT 0",
+        "locked_until": "VARCHAR(32)",
+        "manager_scope": "VARCHAR(16) DEFAULT 'all'",
+    }
+    for col, ddl in user_cols.items():
+        if col not in ucols:
+            with db.engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {ddl}"))
+
+    # requirements 补齐列
+    rcols = {c["name"] for c in insp.get_columns("requirements")}
+    req_cols = {
+        "archived": "INTEGER DEFAULT 0",
+    }
+    for col, ddl in req_cols.items():
+        if col not in rcols:
+            with db.engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE requirements ADD COLUMN {col} {ddl}"))
+
+
+def _migrate_v5_data():
+    """v4→v5 数据迁移：经理等级重命名 + 项目单列经理改为多对多。"""
+    insp = sa_inspect(db.engine)
+    ucols = {c["name"] for c in insp.get_columns("users")}
+    pcols = {c["name"] for c in insp.get_columns("projects")}
+
+    # 1) manager_level -> manager_scope（senior->all, normal->assigned）
+    if "manager_level" in ucols:
+        with db.engine.begin() as conn:
+            conn.execute(text(
+                "UPDATE users SET manager_scope='assigned' WHERE manager_level='normal'"))
+            conn.execute(text("ALTER TABLE users DROP COLUMN manager_level"))
+
+    # 2) projects.manager_id -> project_managers 关联表
+    if "manager_id" in pcols:
+        with db.engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO project_managers (project_id, manager_id) "
+                "SELECT id, manager_id FROM projects WHERE manager_id IS NOT NULL"))
+            # 兼容不同数据库：PostgreSQL / SQLite 删除列语法一致
+            conn.execute(text("ALTER TABLE projects DROP COLUMN manager_id"))
+
+
+def _seed_factories_and_link():
+    from app.models import Factory, User, Requirement
+
+    if Factory.query.count() == 0:
+        db.session.add(Factory(name="默认工厂", code="DEFAULT", created_at=now_str()))
+        db.session.commit()
+
+    for u in User.query.filter(User.factory_id.is_(None)).all():
+        f = Factory.query.filter_by(name=u.factory).first() if u.factory else None
+        if f is None:
+            f = Factory.query.first()
+        u.factory_id = f.id
+        if not u.factory:
+            u.factory = f.name
+    db.session.commit()
+
+    default_fid = Factory.query.first().id
+    for r in Requirement.query.filter(Requirement.factory_id.is_(None)).all():
+        sub = db.session.get(User, r.submitter_id)
+        r.factory_id = sub.factory_id if sub and sub.factory_id else default_fid
+    db.session.commit()
+
+
+def run_migrations():
+    with db.engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)"))
+    applied = [row[0] for row in
+               db.session.execute(text("SELECT version FROM schema_migrations")).all()]
+    if CURRENT_VERSION not in applied:
+        _ensure_columns()
+        _migrate_v5_data()
+        _seed_factories_and_link()
+        db.session.execute(
+            text("INSERT INTO schema_migrations (version) VALUES (:v)"), {"v": CURRENT_VERSION})
+        db.session.commit()

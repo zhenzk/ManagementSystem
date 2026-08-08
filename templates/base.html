@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}{{ APP_TITLE }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo"><i class="bi bi-kanban2"></i></span><span>需求管理</span></div>
+    <a class="btn btn-primary w-100 mb-2" href="{{ url_for('requirements.new') }}">
+      <i class="bi bi-plus-lg"></i> 新建需求
+    </a>
+    <nav class="nav">
+      <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="{{ url_for('requirements.dashboard') }}">
+        <i class="bi bi-grid-1x2"></i> 仪表盘</a>
+      <a class="nav-link {% if request.path == '/boards' %}active{% endif %}" href="{{ url_for('requirements.boards') }}">
+        <i class="bi bi-columns-gap"></i> 需求看板</a>
+      <a class="nav-link {% if request.path.startswith('/templates') %}active{% endif %}" href="{{ url_for('requirements.templates') }}">
+        <i class="bi bi-layout-text-window-reverse"></i> 需求模板</a>
+      <a class="nav-link {% if request.path == '/reports' or request.path.startswith('/reports/export') %}active{% endif %}" href="{{ url_for('reports.view') }}">
+        <i class="bi bi-bar-chart"></i> 进度报表</a>
+      <a class="nav-link {% if request.path.startswith('/reports/factory') %}active{% endif %}" href="{{ url_for('reports.factory_view') }}">
+        <i class="bi bi-building"></i> 工厂报表</a>
+      <a class="nav-link {% if request.path == '/bi' %}active{% endif %}" href="{{ url_for('pages.bi') }}">
+        <i class="bi bi-easel"></i> 数据大屏</a>
+      {% if current_user.role in ('manager','admin') %}
+      <a class="nav-link {% if request.path.startswith('/logs') %}active{% endif %}" href="{{ url_for('admin.logs') }}">
+        <i class="bi bi-clock-history"></i> 操作日志</a>
+      <a class="nav-link {% if request.path.startswith('/recycle') %}active{% endif %}" href="{{ url_for('requirements.recycle') }}">
+        <i class="bi bi-trash3"></i> 回收站</a>
+      {% endif %}
+      {% if current_user.role in ('manager','admin') or current_user.member_projects %}
+      <a class="nav-link {% if request.path.startswith('/projects') %}active{% endif %}" href="{{ url_for('admin.projects') }}">
+        <i class="bi bi-folder2-open"></i> 项目</a>
+      {% endif %}
+      {% if current_user.role == 'admin' %}
+      <a class="nav-link {% if request.path.startswith('/users') %}active{% endif %}" href="{{ url_for('admin.users') }}">
+        <i class="bi bi-people"></i> 用户管理</a>
+      <a class="nav-link {% if request.path.startswith('/factories') %}active{% endif %}" href="{{ url_for('admin.factories') }}">
+        <i class="bi bi-building"></i> 工厂管理</a>
+      <a class="nav-link {% if request.path.startswith('/settings') %}active{% endif %}" href="{{ url_for('admin.settings') }}">
+        <i class="bi bi-gear"></i> 系统设置</a>
+      {% endif %}
+    </nav>
+    <div class="nav-divider"></div>
+    <nav class="nav">
+      <a class="nav-link" href="{{ url_for('requirements.dashboard') }}#guide">
+        <i class="bi bi-compass"></i> 使用引导</a>
+      <a class="nav-link d-lg-none" href="{{ url_for('requirements.new_mobile') }}">
+        <i class="bi bi-phone"></i> 现场快速提报</a>
+    </nav>
+    <div class="nav-divider"></div>
+    <div class="sidebar-footer mt-auto">
+      <div class="user">
+        <div class="avatar">{{ current_user.display_name[:1] }}</div>
+        <div class="uinfo">
+          <div class="uname">{{ current_user.display_name }}</div>
+          <div class="urole">{{ ROLE_NAMES[current_user.role] }}</div>
+        </div>
+        <a class="logout" href="{{ url_for('auth.logout') }}" title="退出登录"><i class="bi bi-box-arrow-right"></i></a>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <nav class="crumbs">
+        <a class="crumb-link" href="{{ url_for('requirements.dashboard') }}">首页</a>
+        <span class="sep">/</span>
+        <span class="here">{% block page_title %}仪表盘{% endblock %}</span>
+      </nav>
+      <div class="topbar-right">
+        <form class="topbar-search" action="{{ url_for('requirements.boards') }}" method="get">
+          <i class="bi bi-search"></i>
+          <input type="search" name="q" value="{{ request.args.get('q','') }}"
+                 placeholder="搜索需求标题或提交人…" aria-label="搜索">
+        </form>
+        <div class="dropdown">
+          <button class="icon-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="通知">
+            <i class="bi bi-bell"></i>
+            {% if nav_unread %}<span class="dot">{{ nav_unread }}</span>{% endif %}
+          </button>
+          <div class="dropdown-menu dropdown-menu-end notif-menu p-0">
+            <div class="notif-head">
+              <span>通知</span>
+              <a href="{{ url_for('notifications.read_all') }}" class="small text-muted">全部已读</a>
+            </div>
+            {% if nav_notifications %}
+              {% for n in nav_notifications %}
+              <a class="notif-item {% if not n.is_read %}unread{% endif %}"
+                 href="{{ url_for('notifications.read_one', nid=n.id, next=n.link or url_for('requirements.dashboard')) }}">
+                <div class="notif-title">{{ n.title }}</div>
+                <div class="notif-time">{{ n.created_at }}</div>
+              </a>
+              {% endfor %}
+            {% else %}
+              <div class="notif-empty"><i class="bi bi-bell-slash"></i> 暂无通知</div>
+            {% endif %}
+            <a class="notif-foot" href="{{ url_for('notifications.list') }}">查看全部通知</a>
+          </div>
+        </div>
+        <div class="user-chip">
+          <div class="avatar">{{ current_user.display_name[:1] }}</div>
+          <div>
+            <div class="uname">{{ current_user.display_name }}</div>
+            <div class="urole">{{ ROLE_NAMES[current_user.role] }}</div>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="container-lg py-4">
+      {% with messages = get_flashed_messages() %}
+        {% for m in messages %}
+          <div class="alert alert-info alert-dismissible fade show py-2" role="alert" style="border-radius:8px">
+            <i class="bi bi-info-circle"></i> {{ m }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
