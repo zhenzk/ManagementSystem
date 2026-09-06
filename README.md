@@ -14,6 +14,7 @@
 <p align="center">
   <a href="README.zh-CN.md">中文文档</a> ·
   <a href="#quick-start">Quick Start</a> ·
+  <a href="docs/用户操作手册.md">User Manual (中文)</a> ·
   <a href="docs/DEPLOYMENT.md">Deployment</a> ·
   <a href="docs/RELEASE_NOTES_v1.0.0.md">Release Notes</a> ·
   <a href="SECURITY.md">Security</a> ·

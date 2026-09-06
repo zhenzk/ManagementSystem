@@ -14,6 +14,7 @@
 <p align="center">
   <a href="README.md">English</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="docs/用户操作手册.md">用户操作手册</a> ·
   <a href="docs/DEPLOYMENT.md">部署文档</a> ·
   <a href="docs/RELEASE_NOTES_v1.0.0.md">发布说明</a> ·
   <a href="SECURITY.md">安全策略</a> ·
