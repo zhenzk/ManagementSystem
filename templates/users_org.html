@@ -17,12 +17,16 @@
 <div class="card">
   <div class="card-body">
     <div class="section-title mb-3"><i class="bi bi-diagram-3"></i> 用户组织视图（{{ users|length }}）</div>
-    <div class="text-muted small mb-3">建议将“系统角色”和“岗位/项目职责”分开理解：系统角色控制权限，岗位用于组织与任务协同。</div>
+    <div class="text-muted small mb-3">建议将“系统角色”和“岗位/项目职责”分开理解：系统角色控制基础权限，岗位用于组织与任务协同。</div>
+    <div class="alert alert-info small mb-3">
+      <div><strong>数据可见范围</strong>决定用户能看哪些需求/项目数据：仅本人、本项目、本工厂或全部数据。</div>
+      <div><strong>经理审核范围</strong>只适用于经理，决定其能审核所有项目还是仅审核被指派项目；为兼容历史逻辑，“审核所有项目”经理同时具备全局可见能力。</div>
+    </div>
     <div class="table-responsive">
       <table class="table table-sm table-hover align-middle">
         <thead>
           <tr>
-            <th>账号</th><th>姓名</th><th>部门</th><th>岗位</th><th>直属上级</th><th>工厂</th><th>数据范围</th><th>审核范围</th><th>在职状态</th><th>操作</th>
+            <th>账号</th><th>姓名</th><th>部门</th><th>岗位</th><th>直属上级</th><th>工厂</th><th>数据可见范围</th><th>经理审核范围</th><th>在职状态</th><th>操作</th>
           </tr>
         </thead>
         <tbody>

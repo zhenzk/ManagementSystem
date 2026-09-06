@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}人员负载 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}人员负载{% endblock %}
+{% block container_class %}container-fluid px-4{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>人员负载视图</h1>
+    <div class="sub">按未完成子任务的截止周聚合；负载口径 = 预估工时合计。数据随时可看，供排期与派活决策。</div>
+  </div>
+  <div class="d-flex gap-2 align-items-center">
+    <span class="badge-soft p-低">阈值：≥{{ warn }}h 关注 · ≥{{ over }}h 超载</span>
+    <form method="get" class="d-flex gap-2 align-items-center">
+      <select name="weeks" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+        {% for w in (2, 4, 6, 8) %}
+        <option value="{{ w }}" {% if w == week_headers|length %}selected{% endif %}>未来 {{ w }} 周</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 workload-table">
+      <thead>
+        <tr>
+          <th style="min-width:140px">成员</th>
+          {% for w in week_headers %}
+          <th class="text-center" title="{{ w.start }} ~ {{ w.end }}">
+            {% if loop.first %}本周{% else %}+{{ loop.index0 }} 周{% endif %}
+            <div class="fw-normal text-muted" style="font-size:11px">{{ w.label }} 起</div>
+          </th>
+          {% endfor %}
+          <th class="text-center">名下需求</th>
+          <th class="text-center">已逾期</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>
+            <span class="fw-semibold">{{ row.user.display_name }}</span>
+            {% if row.user.title %}<span class="text-muted small">· {{ row.user.title }}</span>{% endif %}
+          </td>
+          {% for c in row.cells %}
+          <td class="text-center wc-cell {{ c.level }}">
+            {% if c.count %}
+              <div class="wc-count">{{ c.count }} 项</div>
+              <div class="wc-hours">{{ c.hours }}h</div>
+            {% else %}
+              <span class="text-muted">—</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+          <td class="text-center">{{ row.doing_reqs or '—' }}</td>
+          <td class="text-center {% if row.overdue %}text-danger fw-bold{% else %}text-muted{% endif %}">
+            {{ row.overdue or '—' }}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ week_headers|length + 3 }}" class="text-center text-muted py-4">可见范围内暂无成员</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="text-muted small mt-2">
+  <i class="bi bi-info-circle"></i>
+  单元格 = 该周截止的未完成子任务（件数 / 预估工时）；<span class="wc-legend warn">黄</span> ≥ {{ warn }}h 需关注，
+  <span class="wc-legend over">红</span> ≥ {{ over }}h 已超载；「已逾期」为截止已过仍未完成的子任务数。
+  需求排期（计划起止）由经理在需求详情页设置，与子任务截止共同构成交付计划。
+</div>
+{% endblock %}

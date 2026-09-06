@@ -59,15 +59,25 @@
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">数据范围</label>
+              <label class="form-label">数据可见范围</label>
               <select name="data_scope" class="form-select">
                 <option value="self" {% if u.data_scope == 'self' %}selected{% endif %}>仅本人</option>
                 <option value="project" {% if u.data_scope == 'project' %}selected{% endif %}>本项目</option>
                 <option value="factory" {% if (u.data_scope or 'factory') == 'factory' %}selected{% endif %}>本工厂</option>
                 <option value="all" {% if u.data_scope == 'all' %}selected{% endif %}>全部数据</option>
               </select>
-              <div class="form-text">管理员会自动强制为“全部数据”。</div>
+              <div class="form-text">决定该用户能看哪些需求/项目数据；管理员会自动强制为“全部数据”。</div>
             </div>
+            {% if u.role == 'manager' %}
+            <div class="col-md-6">
+              <label class="form-label">经理审核范围</label>
+              <select name="manager_scope" class="form-select">
+                <option value="all" {% if (u.manager_scope or 'all') == 'all' %}selected{% endif %}>审核所有项目</option>
+                <option value="assigned" {% if u.manager_scope == 'assigned' %}selected{% endif %}>仅审核指派项目</option>
+              </select>
+              <div class="form-text">只影响经理能审核哪些项目；当前兼容规则下“审核所有项目”也具备全局可见能力。</div>
+            </div>
+            {% endif %}
           </div>
           <div class="d-flex gap-2 mt-4">
             <button class="btn btn-primary"><i class="bi bi-check-lg"></i> 保存</button>

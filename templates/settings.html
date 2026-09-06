@@ -33,6 +33,23 @@
     </div>
   </div>
   <div class="col-lg-4">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-magic"></i> 演示数据</div>
+        <div class="text-muted small mb-3">向当前库灌入一套样例（3 名成员、1 个项目、8 条覆盖全流程状态的需求），用于培训和评估。幂等可重复点击；库内已有较多真实需求时会自动拒绝。</div>
+        <form method="post" action="{{ url_for('admin.seed_demo') }}"
+              onsubmit="return confirm('将向当前数据库写入演示用户与需求（幂等，已有演示数据时跳过）。继续？');">
+          <button class="btn btn-outline-primary w-100"><i class="bi bi-stars"></i> 一键生成演示数据</button>
+        </form>
+      </div>
+    </div>
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-upload"></i> 批量导入</div>
+        <div class="text-muted small mb-3">把存量 Excel 需求表批量搬进系统，逐行校验、错误行跳过并汇总。</div>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('requirements.import_reqs') }}"><i class="bi bi-file-earmark-spreadsheet"></i> 前往导入需求</a>
+      </div>
+    </div>
     <div class="card">
       <div class="card-body">
         <div class="section-title mb-2"><i class="bi bi-info-circle"></i> 说明</div>

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}导入需求 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}导入需求{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Excel 批量导入需求</h1>
+    <div class="sub">把存量表格搬进来：下载模板 → 按列填写 → 上传导入。导入的需求全部进入「待审核」流程。</div>
+  </div>
+  <a class="btn btn-outline-primary" href="{{ url_for('requirements.import_template') }}">
+    <i class="bi bi-download"></i> 下载导入模板
+  </a>
+</div>
+
+{% if result %}
+<div class="card mb-4 {% if result.errors %}border-warning{% else %}border-success{% endif %}">
+  <div class="card-body">
+    <div class="section-title mb-2"><i class="bi bi-clipboard-data"></i> 导入结果</div>
+    <div class="d-flex gap-4 mb-2">
+      <div><span class="fs-3 fw-bold text-success">{{ result.created }}</span>
+        <span class="text-muted small">/ {{ result.total }} 行成功</span></div>
+      <div><span class="fs-3 fw-bold {{ 'text-warning' if result.errors else 'text-muted' }}">{{ result.errors|length }}</span>
+        <span class="text-muted small">行跳过</span></div>
+    </div>
+    {% if result.errors %}
+    <div class="alert alert-warning py-2 mb-0 small">
+      {% for e in result.errors %}<div><i class="bi bi-exclamation-circle"></i> {{ e }}</div>{% endfor %}
+    </div>
+    {% else %}
+    <div class="text-success small"><i class="bi bi-check-circle"></i> 全部导入成功，已按提交流程通知审批经理。</div>
+    {% endif %}
+    <a class="btn btn-sm btn-outline-primary mt-3" href="{{ url_for('requirements.boards') }}"><i class="bi bi-columns-gap"></i> 去看板查看</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-upload"></i> 上传文件</div>
+        <form method="post" enctype="multipart/form-data">
+          <input type="file" name="file" accept=".xlsx" class="form-control mb-3" required>
+          <button class="btn btn-primary"><i class="bi bi-box-arrow-in-up"></i> 开始导入</button>
+        </form>
+        <div class="text-muted small mt-3">
+          <i class="bi bi-info-circle"></i>
+          仅支持 .xlsx；单次建议 ≤200 行；标题必填，其余列可选。
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-table"></i> 列规范</div>
+        <table class="table table-sm mb-0">
+          <thead><tr><th>列名</th><th>必填</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>标题</td><td><span class="text-danger">是</span></td><td class="small">最长 200 字</td></tr>
+            <tr><td>描述</td><td>否</td><td class="small">背景/现状</td></tr>
+            <tr><td>优先级</td><td>否</td><td class="small">高/中/低，默认中</td></tr>
+            <tr><td>分类</td><td>否</td><td class="small">默认「通用」</td></tr>
+            <tr><td>截止日期</td><td>否</td><td class="small">YYYY-MM-DD</td></tr>
+            <tr><td>项目</td><td>否</td><td class="small">须为系统已有项目名；缺失则按无项目导入</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

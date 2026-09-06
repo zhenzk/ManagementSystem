@@ -1,21 +1,35 @@
 {% extends "base.html" %}
-{% block title %}{{ r.title }} · {{ APP_TITLE }}{% endblock %}
-{% block page_title %}需求详情 #{{ r.id }}{% endblock %}
+{% block title %}{{ r.req_no or r.id }} {{ r.title }} · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}需求详情 {{ r.req_no or ('#' ~ r.id) }}{% endblock %}
 
 {% macro status_badge(s) %}<span class="badge-soft b-{{ s }}">{{ STATUS_NAMES.get(s, s) }}</span>{% endmacro %}
 {% macro claim_badge(s) %}<span class="badge-soft {% if s=='confirmed' %}b-done{% elif s=='rejected' %}b-rejected{% else %}b-pending{% endif %}">{{ {'pending':'待确认','confirmed':'已确认','rejected':'已拒绝'}.get(s, s) }}</span>{% endmacro %}
 {% macro task_badge(s) %}<span class="badge-soft {% if s=='done' %}b-done{% elif s=='doing' %}b-in_progress{% elif s=='blocked' %}b-rejected{% elif s=='testing' %}b-approved{% else %}b-pending{% endif %}">{{ {'done':'已完成','doing':'进行中','todo':'待开始','blocked':'已阻塞','testing':'测试中'}.get(s, s) }}</span>{% endmacro %}
 {% macro can_operate() %}{{ is_leader or current_user.role in ('manager','admin') }}{% endmacro %}
 {% set lifecycle = {'pending':'待审核','approved':'待排期/待认领','planned':'已排期','in_progress':'执行中','testing':'测试/验收中','closed':'已关闭','rejected':'已驳回','done':'已完成'} %}
+{% set stepper_state = {
+  'pending':     (1, 2),
+  'approved':    (2, 3),
+  'planned':     (3, 4),
+  'in_progress': (3, 4),
+  'testing':     (4, 5),
+  'done':        (5, 6),
+  'closed':      (6, none),
+} %}
+{% set step_names = ['提报', '审核', '排期', '执行', '验收', '关闭'] %}
 
 {% block content %}
 <div class="detail-hero">
   <div>
-    <h4 class="mb-1">{{ r.title }}</h4>
+    <h4 class="mb-1"><span class="req-no me-2">{{ r.req_no or ('#' ~ r.id) }}</span>{{ r.title }}</h4>
     <div class="detail-meta">
       <span>提交人：{{ r.submitter.display_name if r.submitter else '?' }}</span>
       <span>创建：{{ r.created_at }}</span>
+      {% if r.assignee %}
+      <span>责任人：<b class="text-body">{{ r.assignee.display_name }}</b>{% if r.assigned_at %}（{{ r.assigned_at }} 指派）{% endif %}</span>
+      {% endif %}
       {% if r.deadline %}<span>期望完成：{{ r.deadline }}</span>{% endif %}
+      {% if r.planned_start or r.planned_end %}<span>排期：{{ r.planned_start or '—' }} ~ {{ r.planned_end or '—' }}</span>{% endif %}
       {% if r.reviewed_by and r.reviewer %}<span>审核人：{{ r.reviewer.display_name }} · {{ r.reviewed_at }}</span>{% endif %}
       {% if r.completed_at %}<span>完成：{{ r.completed_at }}</span>{% endif %}
     </div>
@@ -34,6 +48,23 @@
       <a class="btn btn-sm btn-outline-danger ms-2" href="{{ url_for('requirements.edit', rid=r.id) }}"><i class="bi bi-pencil"></i> 修改后重提</a>
     {% endif %}
   </div>
+{% endif %}
+
+{% if r.status in stepper_state %}
+<div class="card mb-4">
+  <div class="card-body py-3">
+    <div class="stepper">
+      {% set done_n, cur = stepper_state[r.status] %}
+      {% for name in step_names %}
+      {% set idx = loop.index %}
+      <div class="step {% if idx <= done_n %}done{% endif %} {% if idx == cur %}current{% endif %}">
+        <div class="dot">{% if idx <= done_n %}<i class="bi bi-check-lg"></i>{% else %}{{ idx }}{% endif %}</div>
+        <div class="lbl">{{ name }}{% if idx == cur %}中{% endif %}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
 {% endif %}
 
 {% if r.withdrawn == 1 %}
@@ -230,6 +261,28 @@
         {% endif %}
       </div>
     </div>
+
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-clock-history"></i> 变更记录</div>
+        {% if history %}
+        <div class="timeline">
+          {% for h in history %}
+          <div class="tl-item">
+            <div class="tl-dot" style="background:var(--accent)"><i class="bi bi-activity"></i></div>
+            <div class="tl-body">
+              <div class="tl-text"><b>{{ h.actor_name or '?' }}</b> · {{ h.action }}</div>
+              <div class="tl-detail">{{ h.detail }}</div>
+              <div class="tl-time">{{ h.created_at }}{% if h.ip %} · IP {{ h.ip }}{% endif %}</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-muted small">暂无变更记录</div>
+        {% endif %}
+      </div>
+    </div>
   </div>
 
   <!-- 侧栏：审批 / 认领 -->
@@ -269,6 +322,76 @@
           <button class="btn btn-outline-primary w-100"><i class="bi bi-calendar-check"></i> 标记为已排期</button>
           <div class="text-muted small mt-2 text-center">通过审核后进入排期阶段</div>
         </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can_assign or can_transfer or can_schedule %}
+    <div class="card mb-4 border-primary">
+      <div class="card-body">
+        <div class="section-title mb-2"><i class="bi bi-sliders2"></i> 经理调度</div>
+        <ul class="nav nav-pills nav-fill gap-1 mb-3" role="tablist" style="font-size:12.5px">
+          {% if can_assign %}
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active py-1" data-bs-toggle="pill" data-bs-target="#tab-assign" type="button" role="tab">指派</button>
+          </li>
+          {% endif %}
+          {% if can_transfer %}
+          <li class="nav-item" role="presentation">
+            <button class="nav-link {% if not can_assign %}active{% endif %} py-1" data-bs-toggle="pill" data-bs-target="#tab-transfer" type="button" role="tab">转移认领</button>
+          </li>
+          {% endif %}
+          {% if can_schedule %}
+          <li class="nav-item" role="presentation">
+            <button class="nav-link py-1" data-bs-toggle="pill" data-bs-target="#tab-schedule" type="button" role="tab">排期</button>
+          </li>
+          {% endif %}
+        </ul>
+        <div class="tab-content">
+          {% if can_assign %}
+          <div class="tab-pane fade show active" id="tab-assign" role="tabpanel">
+            <form method="post" action="{{ url_for('requirements.assign', rid=r.id) }}">
+              <label class="form-label small">责任人</label>
+              <select name="assignee_id" class="form-select form-select-sm mb-2" required>
+                <option value="">选择成员…</option>
+                {% for m in members %}<option value="{{ m.id }}" {% if r.assignee_id == m.id %}selected{% endif %}>{{ m.display_name }}{% if m.title %}（{{ m.title }}）{% endif %}</option>{% endfor %}
+              </select>
+              <input name="note" class="form-control form-control-sm mb-2" placeholder="指派说明（可选）">
+              <button class="btn btn-primary btn-sm w-100"><i class="bi bi-person-check"></i> {{ '改派' if r.assignee_id else '确认指派' }}</button>
+              {% if r.assignee %}<div class="text-muted small mt-2 text-center">当前责任人：{{ r.assignee.display_name }}</div>{% endif %}
+              {% if not leader %}<div class="text-muted small mt-1 text-center">无主认领人时将自动登记被指派人为主认领</div>{% endif %}
+            </form>
+          </div>
+          {% endif %}
+          {% if can_transfer %}
+          <div class="tab-pane fade {% if not can_assign %}show active{% endif %}" id="tab-transfer" role="tabpanel">
+            <form method="post" action="{{ url_for('requirements.transfer_leader', rid=r.id) }}"
+                  onsubmit="return confirm('确认转移主认领人？原主认领人将转为协同成员。');">
+              <label class="form-label small">新主认领人</label>
+              <select name="new_leader_id" class="form-select form-select-sm mb-2" required>
+                <option value="">选择成员…</option>
+                {% for m in members %}{% if not leader or leader.user_id != m.id %}<option value="{{ m.id }}">{{ m.display_name }}</option>{% endif %}{% endfor %}
+              </select>
+              <input name="note" class="form-control form-control-sm mb-2" placeholder="转移原因（如：原认领人离职）">
+              <button class="btn btn-outline-primary btn-sm w-100"><i class="bi bi-arrow-left-right"></i> 确认转移</button>
+              <div class="text-muted small mt-2 text-center">当前主认领人：{{ leader.user.display_name if leader else '（无）' }}</div>
+            </form>
+          </div>
+          {% endif %}
+          {% if can_schedule %}
+          <div class="tab-pane fade" id="tab-schedule" role="tabpanel">
+            <form method="post" action="{{ url_for('requirements.schedule', rid=r.id) }}">
+              <label class="form-label small">计划开始 ~ 计划完成</label>
+              <div class="d-flex gap-2 mb-2">
+                <input type="date" name="planned_start" value="{{ r.planned_start or '' }}" class="form-control form-control-sm">
+                <input type="date" name="planned_end" value="{{ r.planned_end or '' }}" class="form-control form-control-sm">
+              </div>
+              <input name="note" class="form-control form-control-sm mb-2" placeholder="调整说明（可选）">
+              <button class="btn btn-outline-primary btn-sm w-100"><i class="bi bi-calendar-range"></i> 保存排期</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
       </div>
     </div>
     {% endif %}

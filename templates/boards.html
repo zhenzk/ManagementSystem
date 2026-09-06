@@ -1,10 +1,16 @@
 {% extends "base.html" %}
 {% block title %}需求看板 · {{ APP_TITLE }}{% endblock %}
 {% block page_title %}需求看板{% endblock %}
+{% block container_class %}container-fluid px-4{% endblock %}
 
 {% macro req_card(r, show_rejected_badge=False) %}
   {% set pcolor = {'高':'#ef4444','中':'#3b82f6','低':'#94a3b8'}.get(r.priority, '#94a3b8') %}
   {% set over = r.deadline and r.deadline < today and r.status not in ('done','rejected') %}
+  {% set is_mgr = current_user.role in ('manager','admin') %}
+  {% set is_sub = r.submitter_id == current_user.id %}
+  {% set leader_c = r.claims|selectattr('is_leader')|first %}
+  {% set my_claimed = r.claims|selectattr('user_id','equalto',current_user.id)|list|length > 0 %}
+  {% set self_claimed = is_sub and leader_c and leader_c.user_id == current_user.id %}
   <div class="board-card-wrap">
   <a class="board-card" href="{{ url_for('requirements.detail', rid=r.id) }}">
     <div class="d-flex justify-content-between align-items-start gap-2">
@@ -12,11 +18,18 @@
       <span class="badge-soft p-{{ r.priority }}">{{ r.priority }}</span>
     </div>
     <div class="meta">
-      <span class="badge-soft b-approved me-1">{{ r.category or '通用' }}</span>
+      <span class="req-no plain me-1">{{ r.req_no or ('#' ~ r.id) }}</span>
+      <span class="cat-tag me-1">{{ r.category or '通用' }}</span>
       <i class="bi bi-person"></i> <span class="req-submitter">{{ r.submitter.display_name if r.submitter else '?' }}</span>
+      {% if r.assignee %}<i class="bi bi-person-check ms-1" title="责任人"></i> <span class="req-assignee">{{ r.assignee.display_name }}</span>{% endif %}
     </div>
-    {% if r.deadline %}
-      <span class="deadline-chip {% if over %}over{% endif %}"><i class="bi bi-calendar3"></i> {{ r.deadline }}</span>
+    {% if over %}
+      <span class="overdue-tag mt-1" title="截止 {{ r.deadline }}"><i class="bi bi-exclamation-triangle"></i> 已逾期</span>
+      <span class="deadline-chip over ms-1"><i class="bi bi-calendar3"></i> {{ r.deadline }}</span>
+    {% elif r.deadline %}
+      <span class="deadline-chip"><i class="bi bi-calendar3"></i> {{ r.deadline }}</span>
+    {% else %}
+      <span class="deadline-chip" title="未设截止日期，不会进入逾期催办"><i class="bi bi-calendar-x"></i> 未设截止</span>
     {% endif %}
     {% if r.claims %}
     <div class="avatar-stack">
@@ -36,31 +49,51 @@
       <span class="badge-soft b-rejected mt-1 d-inline-block">已驳回</span>
     {% endif %}
   </a>
-  {% if over and current_user.role in ('manager','admin') %}
-    <form method="post" action="{{ url_for('requirements.urge', rid=r.id) }}" class="urge-inline"
-          onsubmit="return confirm('向提交人/主认领人发送逾期催办提醒？');">
-      <button class="btn btn-sm btn-outline-danger w-100" type="submit">
-        <i class="bi bi-send-exclamation"></i> 催办
-      </button>
+  {# 快捷动作条：按状态给出唯一主动作（服务端仍做完整权限与状态校验） #}
+  {% set qa = none %}
+  {% if r.status == 'pending' and is_mgr %}
+    {% set qa = ('审核通过', 'requirements.review', {'action': 'approve'}, 'bi-check-lg', 'btn-outline-success') %}
+  {% elif r.status in ('approved','planned','in_progress') and not my_claimed %}
+    {% set qa = ('认领', 'claims.claim', {}, 'bi-hand-index-thumb', 'btn-outline-primary') %}
+  {% elif r.status == 'in_progress' and (is_mgr or (leader_c and leader_c.user_id == current_user.id)) %}
+    {% set qa = ('提交测试', 'requirements.finish', {}, 'bi-bezier2', 'btn-outline-primary') %}
+  {% elif r.status == 'testing' and (is_mgr or (is_sub and not self_claimed)) %}
+    {% set qa = ('验收通过', 'requirements.accept', {}, 'bi-check2-circle', 'btn-outline-success') %}
+  {% endif %}
+  {% if qa or (over and is_mgr) %}
+  <div class="quick-actions">
+    {% if qa %}
+    <form method="post" action="{{ url_for(qa[1], rid=r.id) }}">
+      <button class="btn {{ qa[4] }}" type="submit"><i class="bi {{ qa[3] }}"></i> {{ qa[0] }}</button>
     </form>
+    {% endif %}
+    {% if over and is_mgr %}
+    <form method="post" action="{{ url_for('requirements.urge', rid=r.id) }}"
+          onsubmit="return confirm('向提交人/主认领人发送逾期催办提醒？');">
+      <button class="btn btn-outline-danger" type="submit"><i class="bi bi-send-exclamation"></i> 催办</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('requirements.detail', rid=r.id) }}"><i class="bi bi-eye"></i> 详情</a>
+  </div>
   {% endif %}
   </div>
 {% endmacro %}
 
 {% set total_n = totals.collect + totals.pool + totals.doing + totals.done %}
 {% set has_filter = filters.q or filters.status or filters.priority or filters.category or filters.project_id or filters.factory_id or filters.assignee_id or filters.date_from or filters.date_to %}
+{% set has_more_filter = filters.priority or filters.category or filters.factory_id or filters.assignee_id or filters.date_from or filters.date_to %}
 
 {% block content %}
 {# 筛选栏 #}
 <div class="filter-bar card mb-3">
   <div class="card-body py-3">
-    <form method="get" action="{{ url_for('requirements.boards') }}" class="row g-2 align-items-end">
+    <form method="get" action="{{ url_for('requirements.boards') }}" class="row g-2 align-items-end" id="boardFilterForm">
       <div class="col-12 col-md">
         <label class="form-label mb-1 small">搜索</label>
         <div class="input-group">
           <span class="input-group-text"><i class="bi bi-search"></i></span>
           <input type="search" name="q" class="form-control" value="{{ filters.q }}"
-                 placeholder="标题 / 描述 / 提交人…">
+                 placeholder="标题 / 描述 / 提交人 / 业务编号…">
         </div>
       </div>
       <div class="col-6 col-md-2">
@@ -73,24 +106,6 @@
         </select>
       </div>
       <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">优先级</label>
-        <select name="priority" class="form-select">
-          <option value="">全部</option>
-          {% for p in PRIORITIES %}
-          <option value="{{ p }}" {% if filters.priority == p %}selected{% endif %}>{{ p }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">分类</label>
-        <select name="category" class="form-select">
-          <option value="">全部</option>
-          {% for c in CATEGORIES %}
-          <option value="{{ c }}" {% if filters.category == c %}selected{% endif %}>{{ c }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-6 col-md-2">
         <label class="form-label mb-1 small">项目</label>
         <select name="project_id" class="form-select">
           <option value="">全部</option>
@@ -99,39 +114,67 @@
           {% endfor %}
         </select>
       </div>
-      {% if factories %}
-      <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">工厂</label>
-        <select name="factory_id" class="form-select">
-          <option value="">全部</option>
-          {% for f in factories %}
-          <option value="{{ f.id }}" {% if filters.factory_id|string == f.id|string %}selected{% endif %}>{{ f.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      {% endif %}
-      <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">负责人</label>
-        <select name="assignee_id" class="form-select">
-          <option value="">全部</option>
-          {% for m in members %}
-          <option value="{{ m.id }}" {% if filters.assignee_id|string == m.id|string %}selected{% endif %}>{{ m.display_name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">截止起</label>
-        <input type="date" name="date_from" class="form-control" value="{{ filters.date_from }}">
-      </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label mb-1 small">截止止</label>
-        <input type="date" name="date_to" class="form-control" value="{{ filters.date_to }}">
-      </div>
       <div class="col-12 col-md-auto d-flex gap-2">
         <button class="btn btn-primary" type="submit"><i class="bi bi-funnel"></i> 筛选</button>
+        <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse"
+                data-bs-target="#moreFilter" aria-expanded="{{ 'true' if has_more_filter else 'false' }}">
+          更多筛选 <i class="bi bi-chevron-down"></i>
+        </button>
         {% if has_filter %}<a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}"><i class="bi bi-x-lg"></i> 清除</a>{% endif %}
       </div>
+      <div class="collapse {% if has_more_filter %}show{% endif %} col-12" id="moreFilter">
+        <div class="row g-2 pt-2 border-top mt-1">
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">优先级</label>
+            <select name="priority" class="form-select">
+              <option value="">全部</option>
+              {% for p in PRIORITIES %}
+              <option value="{{ p }}" {% if filters.priority == p %}selected{% endif %}>{{ p }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">分类</label>
+            <select name="category" class="form-select">
+              <option value="">全部</option>
+              {% for c in CATEGORIES %}
+              <option value="{{ c }}" {% if filters.category == c %}selected{% endif %}>{{ c }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% if factories %}
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">工厂</label>
+            <select name="factory_id" class="form-select">
+              <option value="">全部</option>
+              {% for f in factories %}
+              <option value="{{ f.id }}" {% if filters.factory_id|string == f.id|string %}selected{% endif %}>{{ f.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">负责人</label>
+            <select name="assignee_id" class="form-select">
+              <option value="">全部</option>
+              {% for m in members %}
+              <option value="{{ m.id }}" {% if filters.assignee_id|string == m.id|string %}selected{% endif %}>{{ m.display_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">截止起</label>
+            <input type="date" name="date_from" class="form-control" value="{{ filters.date_from }}">
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label mb-1 small">截止止</label>
+            <input type="date" name="date_to" class="form-control" value="{{ filters.date_to }}">
+          </div>
+        </div>
+      </div>
     </form>
+    {# 保存的筛选：存在浏览器本地，换查询组合一键切换 #}
+    <div class="d-flex gap-2 align-items-center flex-wrap mt-2 pt-2 border-top saved-filter-bar" id="savedFilterBar"></div>
   </div>
 </div>
 
@@ -156,6 +199,11 @@
     {% else %}
     <a class="btn btn-outline-secondary" href="{{ url_for('requirements.boards') }}?archived=1">
       <i class="bi bi-archive"></i> 查看已归档
+    </a>
+    {% endif %}
+    {% if current_user.role in ('manager', 'admin') %}
+    <a class="btn btn-outline-secondary" href="{{ url_for('requirements.import_reqs') }}">
+      <i class="bi bi-file-earmark-spreadsheet"></i> 导入需求
     </a>
     {% endif %}
     <a class="btn btn-primary" href="{{ url_for('requirements.new') }}">
@@ -241,6 +289,63 @@
       if (i < rest.length) el.appendChild(document.createTextNode(rest.slice(i)));
     });
   });
+})();
+
+/* ===== 保存的筛选：localStorage 快捷切换 ===== */
+(function () {
+  var KEY = 'req_saved_filters_v1';
+  var bar = document.getElementById('savedFilterBar');
+  if (!bar) return;
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+  function save(o) { localStorage.setItem(KEY, JSON.stringify(o)); }
+  function qs() { return location.search.startsWith('?') ? location.search.slice(1) : ''; }
+  function nameFor(q) {
+    var p = new URLSearchParams(q);
+    var parts = [];
+    if (p.get('q')) parts.push('搜:' + p.get('q'));
+    if (p.get('status')) parts.push({pending:'待审',approved:'需求池',in_progress:'进行中',done:'已完成',rejected:'已驳回'}[p.get('status')] || p.get('status'));
+    if (p.get('project_id')) {
+      var sel = document.querySelector('#boardFilterForm select[name=project_id]');
+      if (sel) { var opt = sel.querySelector('option[value="' + p.get('project_id') + '"]'); if (opt) parts.push(opt.textContent); }
+    }
+    return parts.join(' · ') || '默认视图';
+  }
+  function render() {
+    var saved = load(), cur = qs();
+    bar.innerHTML = '';
+    var label = document.createElement('span');
+    label.className = 'text-muted small';
+    label.innerHTML = '<i class="bi bi-bookmark-star"></i> 保存的筛选：';
+    bar.appendChild(label);
+    Object.keys(saved).forEach(function (name) {
+      var chip = document.createElement('span');
+      chip.className = 'badge-soft b-approved sf-chip';
+      chip.style.cursor = 'pointer';
+      chip.innerHTML = name + ' <i class="bi bi-x"></i>';
+      chip.title = '点击应用，点 x 删除';
+      chip.addEventListener('click', function (e) {
+        if (e.target.classList.contains('bi-x')) {
+          delete saved[name]; save(saved); render(); e.stopPropagation(); return;
+        }
+        location.href = location.pathname + '?' + saved[name];
+      });
+      bar.appendChild(chip);
+    });
+    var btn = document.createElement('button');
+    btn.className = 'btn btn-sm btn-outline-secondary py-0';
+    btn.type = 'button';
+    if (cur && (!saved[nameFor(cur)] || saved[nameFor(cur)] !== cur)) {
+      btn.innerHTML = '<i class="bi bi-plus"></i> 保存当前筛选';
+      btn.addEventListener('click', function () {
+        var name = nameFor(cur), s = load();
+        var base = name, i = 2;
+        while (s[name]) { name = base + ' (' + i + ')'; i++; }
+        s[name] = cur; save(s); render();
+      });
+      bar.appendChild(btn);
+    }
+  }
+  render();
 })();
 </script>
 {% endblock %}

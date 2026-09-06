@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}需求排期 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}需求排期{% endblock %}
+{% block container_class %}container-fluid px-4{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>需求排期总览</h1>
+    <div class="sub">窗口：{{ window.start }} ~ {{ window.end }}（{{ weeks }} 周）· 时间条按计划起止绘制，越界自动裁剪</div>
+  </div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('reports.workload') }}"><i class="bi bi-person-lines-fill"></i> 人员负载</a>
+    <form method="get" class="d-flex gap-2 align-items-center">
+      <select name="weeks" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+        {% for w in (4, 8, 12) %}
+        <option value="{{ w }}" {% if w == weeks %}selected{% endif %}>{{ w }} 周窗口</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-calendar-week"></i> 已排期（{{ scheduled|length }}）</div>
+    {% if scheduled %}
+    <div class="gantt">
+      <div class="gantt-scale">
+        <div class="gantt-label"></div>
+        <div class="gantt-track gantt-headrow">
+          {% for w in week_headers %}
+          <div class="gantt-week {% if loop.first %}is-current{% endif %}">{{ w.label }}</div>
+          {% endfor %}
+        </div>
+      </div>
+      {% for it in scheduled %}
+      <div class="gantt-row {% if it.clipped == 'out' %}is-out{% endif %}">
+        <div class="gantt-label">
+          <a href="{{ url_for('requirements.detail', rid=it.r.id) }}" class="gantt-title">
+            <span class="req-no plain me-1">{{ it.req_no }}</span>{{ it.r.title }}
+          </a>
+          <div class="gantt-meta">
+            {{ it.owner }}{% if it.range_text is defined and it.range_text %} · {{ it.range_text }}{% endif %}
+            {% if it.overdue %}<span class="text-danger fw-semibold"> · 已逾期</span>{% endif %}
+          </div>
+        </div>
+        <div class="gantt-track">
+          {% if it.clipped != 'out' %}
+          <div class="gantt-bar {% if it.clipped %}is-clipped{% endif %}" style="left:{{ it.left }}%;width:{{ it.width }}%;background:{{ it.color }}">
+            <span class="gantt-bar-text">{{ it.req_no }} {{ it.r.title }}</span>
+            {% if it.clipped %}<span class="gantt-clip-mark">{{ '◀' if it.clipped == 'start' else '▶' }}</span>{% endif %}
+          </div>
+          {% else %}
+          <div class="gantt-outnote text-muted small">排期在 {{ weeks }} 周窗口之外</div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-muted small">暂无已排期需求 —— 在下方「待排期」中设置计划起止即可上图</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="section-title mb-1"><i class="bi bi-hourglass-split"></i> 待排期（{{ unscheduled|length }}）</div>
+    <div class="text-muted small mb-3">已通过审核但还没定计划日期的需求。{% if can_schedule %}经理可直接设置计划起止，保存后上图。{% endif %}</div>
+    {% for it in unscheduled %}
+    <div class="unsched-row">
+      <div class="unsched-main">
+        <a href="{{ url_for('requirements.detail', rid=it.r.id) }}" class="gantt-title">
+          <span class="req-no plain me-1">{{ it.req_no }}</span>{{ it.r.title }}
+        </a>
+        <div class="gantt-meta">
+          <span class="badge-soft p-{{ it.priority }}">{{ it.priority }}</span>
+          {{ it.owner }}{% if it.r.deadline %} · 期望 {{ it.r.deadline }}{% endif %}
+          {% if it.overdue %}<span class="text-danger fw-semibold"> · 已逾期</span>{% endif %}
+        </div>
+      </div>
+      {% if can_schedule %}
+      <form method="post" action="{{ url_for('requirements.schedule', rid=it.r.id) }}"
+            class="unsched-form d-flex gap-2 align-items-center flex-wrap">
+        <input type="hidden" name="next" value="{{ url_for('reports.schedule_board') }}">
+        <input type="date" name="planned_start" class="form-control form-control-sm" style="width:150px" title="计划开始">
+        <span class="text-muted">~</span>
+        <input type="date" name="planned_end" class="form-control form-control-sm" style="width:150px" title="计划完成">
+        <button class="btn btn-sm btn-primary"><i class="bi bi-calendar-check"></i> 排期</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="empty-state"><i class="bi bi-check2-circle"></i> 都排上了，没有悬着的需求</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

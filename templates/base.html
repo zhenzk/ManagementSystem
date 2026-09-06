@@ -14,32 +14,58 @@
 <body>
 <div class="layout">
   <aside class="sidebar">
-    <div class="brand"><span class="logo"><i class="bi bi-kanban2"></i></span><span>需求管理</span></div>
-    <a class="btn btn-primary w-100 mb-2" href="{{ url_for('requirements.new') }}">
-      <i class="bi bi-plus-lg"></i> 新建需求
-    </a>
+    <div class="brand">
+      <span class="logo"><i class="bi bi-kanban2"></i></span>
+      <span>需求管理<small>REQ MANAGEMENT</small></span>
+    </div>
+    <div class="menu-group">工作台</div>
     <nav class="nav">
       <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="{{ url_for('requirements.dashboard') }}">
         <i class="bi bi-grid-1x2"></i> 仪表盘</a>
+      <a class="nav-link {% if request.path == '/bi' %}active{% endif %}" href="{{ url_for('pages.bi') }}">
+        <i class="bi bi-easel"></i> 数据大屏</a>
+      <a class="nav-link d-lg-none" href="{{ url_for('requirements.new_mobile') }}">
+        <i class="bi bi-phone"></i> 现场快速提报</a>
+      <a class="nav-link d-lg-none {% if request.path.startswith('/m/boards') %}active{% endif %}" href="{{ url_for('requirements.boards_mobile') }}">
+        <i class="bi bi-list-task"></i> 我的需求</a>
+      {% if current_user.role in ('manager', 'admin') %}
+      <a class="nav-link d-lg-none {% if request.path.startswith('/m/approve') %}active{% endif %}" href="{{ url_for('requirements.approve_mobile') }}">
+        <i class="bi bi-clipboard-check"></i> 现场审批</a>
+      {% endif %}
+    </nav>
+    <div class="menu-group">需求中心</div>
+    <nav class="nav">
+      <a class="btn btn-primary w-100 mb-2 mx-1" style="width: calc(100% - 8px)" href="{{ url_for('requirements.new') }}">
+        <i class="bi bi-plus-lg"></i> 新建需求
+      </a>
       <a class="nav-link {% if request.path == '/boards' %}active{% endif %}" href="{{ url_for('requirements.boards') }}">
         <i class="bi bi-columns-gap"></i> 需求看板</a>
+      <a class="nav-link {% if request.path.startswith('/schedule') %}active{% endif %}" href="{{ url_for('reports.schedule_board') }}">
+        <i class="bi bi-calendar-week"></i> 需求排期</a>
       <a class="nav-link {% if request.path.startswith('/templates') %}active{% endif %}" href="{{ url_for('requirements.templates') }}">
         <i class="bi bi-layout-text-window-reverse"></i> 需求模板</a>
+      {% if current_user.role in ('manager','admin') or current_user.member_projects %}
+      <a class="nav-link {% if request.path.startswith('/projects') %}active{% endif %}" href="{{ url_for('admin.projects') }}">
+        <i class="bi bi-folder2-open"></i> 项目管理</a>
+      {% endif %}
+    </nav>
+    <div class="menu-group">统计报表</div>
+    <nav class="nav">
       <a class="nav-link {% if request.path == '/reports' or request.path.startswith('/reports/export') %}active{% endif %}" href="{{ url_for('reports.view') }}">
         <i class="bi bi-bar-chart"></i> 进度报表</a>
       <a class="nav-link {% if request.path.startswith('/reports/factory') %}active{% endif %}" href="{{ url_for('reports.factory_view') }}">
         <i class="bi bi-building"></i> 工厂报表</a>
-      <a class="nav-link {% if request.path == '/bi' %}active{% endif %}" href="{{ url_for('pages.bi') }}">
-        <i class="bi bi-easel"></i> 数据大屏</a>
+      <a class="nav-link {% if request.path.startswith('/workload') %}active{% endif %}" href="{{ url_for('reports.workload') }}">
+        <i class="bi bi-person-lines-fill"></i> 人员负载</a>
+    </nav>
+    {% if current_user.role in ('manager','admin') %}
+    <div class="menu-group">系统管理</div>
+    <nav class="nav">
       {% if current_user.role in ('manager','admin') %}
       <a class="nav-link {% if request.path.startswith('/logs') %}active{% endif %}" href="{{ url_for('admin.logs') }}">
         <i class="bi bi-clock-history"></i> 操作日志</a>
       <a class="nav-link {% if request.path.startswith('/recycle') %}active{% endif %}" href="{{ url_for('requirements.recycle') }}">
         <i class="bi bi-trash3"></i> 回收站</a>
-      {% endif %}
-      {% if current_user.role in ('manager','admin') or current_user.member_projects %}
-      <a class="nav-link {% if request.path.startswith('/projects') %}active{% endif %}" href="{{ url_for('admin.projects') }}">
-        <i class="bi bi-folder2-open"></i> 项目</a>
       {% endif %}
       {% if current_user.role == 'admin' %}
       <a class="nav-link {% if request.path.startswith('/users') %}active{% endif %}" href="{{ url_for('admin.user_accounts') }}">
@@ -50,14 +76,12 @@
         <i class="bi bi-gear"></i> 系统设置</a>
       {% endif %}
     </nav>
+    {% endif %}
     <div class="nav-divider"></div>
     <nav class="nav">
       <a class="nav-link" href="{{ url_for('requirements.dashboard') }}#guide">
         <i class="bi bi-compass"></i> 使用引导</a>
-      <a class="nav-link d-lg-none" href="{{ url_for('requirements.new_mobile') }}">
-        <i class="bi bi-phone"></i> 现场快速提报</a>
     </nav>
-    <div class="nav-divider"></div>
     <div class="sidebar-footer mt-auto">
       <div class="user">
         <div class="avatar">{{ current_user.display_name[:1] }}</div>
@@ -107,16 +131,32 @@
             <a class="notif-foot" href="{{ url_for('notifications.list') }}">查看全部通知</a>
           </div>
         </div>
-        <div class="user-chip">
-          <div class="avatar">{{ current_user.display_name[:1] }}</div>
-          <div>
-            <div class="uname">{{ current_user.display_name }}</div>
-            <div class="urole">{{ ROLE_NAMES[current_user.role] }}</div>
+        <div class="dropdown">
+          <div class="user-chip" data-bs-toggle="dropdown" aria-expanded="false" role="button" title="账号">
+            <div class="avatar">{{ current_user.display_name[:1] }}</div>
+            <div>
+              <div class="uname">{{ current_user.display_name }}</div>
+              <div class="urole">{{ ROLE_NAMES[current_user.role] }}</div>
+            </div>
+            <i class="bi bi-chevron-down ms-1" style="font-size:11px;color:var(--faint)"></i>
+          </div>
+          <div class="dropdown-menu dropdown-menu-end user-menu">
+            <div class="um-head">
+              <div class="um-name">{{ current_user.display_name }}</div>
+              <div class="um-role">{{ ROLE_NAMES[current_user.role] }}{% if current_user.factory %} · {{ current_user.factory }}{% endif %}</div>
+            </div>
+            <a href="{{ url_for('auth.change_password') }}"><i class="bi bi-shield-lock"></i> 修改密码</a>
+            {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin.settings') }}"><i class="bi bi-gear"></i> 系统设置</a>
+            {% endif %}
+            <form action="{{ url_for('auth.logout') }}" method="post">
+              <button type="submit" class="um-logout"><i class="bi bi-box-arrow-right"></i> 退出登录</button>
+            </form>
           </div>
         </div>
       </div>
     </header>
-    <div class="container-lg py-4">
+    <div class="{% block container_class %}container-lg{% endblock %} py-4">
       {% with messages = get_flashed_messages() %}
         {% for m in messages %}
           <div class="alert alert-info alert-dismissible fade show py-2" role="alert" style="border-radius:8px">
