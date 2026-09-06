@@ -15,7 +15,6 @@ def env():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
         "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():
@@ -89,6 +88,7 @@ def test_attachment_flow(env):
     c.post(f"/attachment/{aid}/delete")
     with app.app_context():
         assert db.session.get(Attachment, aid) is None
+    assert c.get(f"/attachment/{aid}/download").status_code == 404
 
 
 def test_withdraw_soft_delete_restore(env):

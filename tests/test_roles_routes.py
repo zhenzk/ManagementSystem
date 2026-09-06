@@ -18,7 +18,6 @@ def env():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
         "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():

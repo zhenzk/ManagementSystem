@@ -14,7 +14,6 @@ def client():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
         "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():
@@ -81,6 +80,11 @@ def test_full_approval_workflow(client):
     c.post(f"/subtask/{sid}/update", data={"status": "done", "progress": 100})
     c.post(f"/req/{rid}/finish")
     assert _state(app, rid) == "testing"
+    # 自提自领：testing 中的关闭等价于验收，成员关闭被拦截，须经理执行
+    c.post(f"/req/{rid}/close")
+    assert _state(app, rid) == "testing"
+    _logout(c)
+    _login(c, "manager", "manager123")
     c.post(f"/req/{rid}/close")
     assert _state(app, rid) == "closed"
 

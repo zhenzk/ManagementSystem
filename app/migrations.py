@@ -44,13 +44,19 @@
 - v12 项目成员角色与里程碑首版：
   * projects(phase)
   * 新表 project_member_roles、project_milestones。
+- v13 调度与指派（经理派活）：
+  * requirements(req_no)                    // 业务编号 REQ-YYYYMM-NNNN，存量数据按创建月回填
+  * requirements(assignee_id, assigned_by, assigned_at)  // 经理指派责任人（与认领互补）
+  * requirements(planned_start, planned_end)             // 需求排期计划起止日期
+- v14 密保答案安全加固：
+  * users.security_answer 由明文改为 SHA-256 哈希（存量明文一次性回填哈希化）。
 """
 from sqlalchemy import inspect as sa_inspect, text
 
 from app.extensions import db
 from app.utils import now_str
 
-CURRENT_VERSION = 12
+CURRENT_VERSION = 14
 
 
 def _ensure_columns():
@@ -89,6 +95,12 @@ def _ensure_columns():
         "acceptance_note": "TEXT",
         "close_note": "TEXT",
         "retrospective": "TEXT",
+        "req_no": "VARCHAR(32)",
+        "assignee_id": "INTEGER",
+        "assigned_by": "INTEGER",
+        "assigned_at": "VARCHAR(32)",
+        "planned_start": "VARCHAR(32)",
+        "planned_end": "VARCHAR(32)",
     }
     for col, ddl in req_cols.items():
         if col not in rcols:
@@ -196,6 +208,28 @@ def _seed_factories_and_link():
     db.session.commit()
 
 
+def _backfill_req_no():
+    """v13 数据迁移：为存量需求回填业务编号 REQ-YYYYMM-NNNN（取创建月 + 自增 id）。"""
+    from app.models import Requirement
+
+    for r in Requirement.query.filter(Requirement.req_no.is_(None)).all():
+        month = (r.created_at or now_str())[:7].replace("-", "")
+        r.req_no = f"REQ-{month}-{r.id:04d}"
+    db.session.commit()
+
+
+def _hash_legacy_security_answers():
+    """v14 数据迁移：把存量明文密保答案一次性哈希化（已是 64 位十六进制的跳过）。"""
+    from app.models import User
+    from app.utils import hash_security_answer, is_security_answer_hash
+
+    for u in User.query.filter(User.security_answer.isnot(None),
+                               User.security_answer != "").all():
+        if not is_security_answer_hash(u.security_answer):
+            u.security_answer = hash_security_answer(u.security_answer)
+    db.session.commit()
+
+
 def run_migrations():
     with db.engine.begin() as conn:
         conn.execute(text(
@@ -206,6 +240,8 @@ def run_migrations():
         _ensure_columns()
         _migrate_v5_data()
         _seed_factories_and_link()
+        _backfill_req_no()
+        _hash_legacy_security_answers()
         db.session.execute(
             text("INSERT INTO schema_migrations (version) VALUES (:v)"), {"v": CURRENT_VERSION})
         db.session.commit()

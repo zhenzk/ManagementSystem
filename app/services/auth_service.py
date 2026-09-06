@@ -76,9 +76,10 @@ def login_attempt(username, password):
 
 
 def set_security(user, question, answer):
-    """设置密保问题/答案（答案小写脱敏存储）。"""
+    """设置密保问题/答案（答案小写后 SHA-256 哈希存储，不存明文）。"""
+    from app.utils import hash_security_answer
     user.security_question = (question or "").strip()
-    user.security_answer = (answer or "").strip().lower()
+    user.security_answer = hash_security_answer(answer)
     db.session.commit()
     return True
 

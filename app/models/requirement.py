@@ -38,9 +38,19 @@ class Requirement(db.Model):
 
     last_reminded_at = db.Column(db.String(32))      # 最近一次逾期催办时间（去重用）
 
+    # 业务编号 / 指派 / 排期
+    req_no = db.Column(db.String(32), index=True)     # 业务编号 REQ-YYYYMM-NNNN（展示与沟通用）
+    assignee_id = db.Column(db.Integer, db.ForeignKey("users.id"))  # 经理指派的责任人（与认领互补）
+    assigned_by = db.Column(db.Integer, db.ForeignKey("users.id"))  # 指派操作人
+    assigned_at = db.Column(db.String(32))
+    planned_start = db.Column(db.String(32))          # 计划开始日期 YYYY-MM-DD
+    planned_end = db.Column(db.String(32))            # 计划完成日期 YYYY-MM-DD
+
     submitter = db.relationship("User", foreign_keys=[submitter_id], lazy="joined")
     reviewer = db.relationship("User", foreign_keys=[reviewed_by], lazy="joined")
     accepter = db.relationship("User", foreign_keys=[accepted_by], lazy="joined")
+    assignee = db.relationship("User", foreign_keys=[assignee_id], lazy="joined")
+    assigner = db.relationship("User", foreign_keys=[assigned_by], lazy="joined")
     project = db.relationship(
         "Project", foreign_keys=[project_id], lazy="joined",
         backref=db.backref("requirements", lazy="dynamic"),

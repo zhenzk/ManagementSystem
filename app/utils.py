@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""通用工具：时间、客户端 IP、操作审计、权限装饰器、图表。"""
+"""通用工具：时间、客户端 IP、操作审计、密保答案哈希、权限装饰器、图表。"""
+import hashlib
 import math
 from datetime import datetime
 from markupsafe import escape
@@ -7,6 +8,26 @@ from markupsafe import escape
 
 def now_str():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def hash_security_answer(answer):
+    """密保答案统一小写后 SHA-256 存储（不存明文）。"""
+    return hashlib.sha256((answer or "").strip().lower().encode("utf-8")).hexdigest()
+
+
+def is_security_answer_hash(value):
+    """判断存量密保答案是否已是 64 位十六进制哈希。"""
+    v = (value or "").strip().lower()
+    return len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+
+def verify_security_answer(stored, answer):
+    """校验密保答案：新数据为哈希比对，旧明文数据回退比对（登录时无需迁移也可用）。"""
+    if not stored:
+        return False
+    if is_security_answer_hash(stored):
+        return stored == hash_security_answer(answer)
+    return stored.strip().lower() == (answer or "").strip().lower()
 
 
 def client_ip():

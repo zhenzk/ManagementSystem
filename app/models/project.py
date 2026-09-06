@@ -78,6 +78,30 @@ class Project(db.Model):
         }
         return mapping.get(self.status, self.status)
 
+    PHASE_NAMES = {
+        "planning": "规划",
+        "discovery": "需求澄清",
+        "build": "开发构建",
+        "testing": "测试验收",
+        "release": "发布上线",
+        "ops": "运营维护",
+    }
+
+    @property
+    def phase_name(self):
+        return self.PHASE_NAMES.get(self.phase or "planning", self.phase or "规划")
+
+    @property
+    def status_badge_class(self):
+        """项目状态 → 徽章语义色（规划=灰 进行=蓝 暂停=黄 完成=绿 关闭=暗灰）。"""
+        return {
+            "planning": "b-pj-planning",
+            "active": "b-pj-active",
+            "paused": "b-pj-paused",
+            "done": "b-pj-done",
+            "closed": "b-pj-closed",
+        }.get(self.status, "b-pj-planning")
+
     @property
     def member_names(self):
         return "、".join(m.display_name for m in self.members) if self.members else "—"

@@ -14,7 +14,6 @@ def env():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
         "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():
@@ -100,7 +99,10 @@ def test_admin_can_view_org_page(env):
     assert r.status_code == 200
     txt = r.get_data(as_text=True)
     assert "组织与权限" in txt
-    assert "数据范围" in txt
+    assert "数据可见范围" in txt
+    assert "经理审核范围" in txt
+    assert "决定用户能看哪些需求/项目数据" in txt
+    assert "决定其能审核所有项目还是仅审核被指派项目" in txt
 
 
 def test_update_user_rejects_self_manager(env):
@@ -145,6 +147,33 @@ def test_admin_edit_user(env):
         assert u.factory_id == fb_id
         assert u.factory == "FB"
         assert u.data_scope == "project"
+
+
+def test_admin_edit_manager_scope(env):
+    c, app = env
+    _login(c, "adm")
+    with app.app_context():
+        mgr = User.query.filter_by(username="mgr").first()
+        mgr_id = mgr.id
+    r = c.get(f"/users/{mgr_id}/edit")
+    assert r.status_code == 200
+    txt = r.get_data(as_text=True)
+    assert "数据可见范围" in txt
+    assert "经理审核范围" in txt
+    assert "仅审核指派项目" in txt
+
+    r = c.post(f"/users/{mgr_id}/edit", data={
+        "display_name": "经理", "job_role": "项目经理", "dept_name": "设备部",
+        "title": "项目经理", "manager_user_id": "", "factory_id": "",
+        "employment_status": "active", "data_scope": "factory",
+        "manager_scope": "assigned",
+    })
+    assert r.status_code == 302
+    with app.app_context():
+        u = db.session.get(User, mgr_id)
+        assert u.manager_scope == "assigned"
+        assert u.data_scope == "factory"
+        assert u.can_see_all == 0
 
 
 def test_admin_delete_role_tag(env):

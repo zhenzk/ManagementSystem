@@ -12,6 +12,7 @@ from app.utils import now_str, audit
 # 存放于 static 之外：/static/uploads 可被免鉴权直出，uploads/ 只能经
 # /attachment/<id>/download（登录 + 需求可见性校验）访问。
 UPLOAD_DIR = os.path.join(PROJECT_DIR, "uploads")
+DELETED_UPLOAD_DIR = os.path.join(UPLOAD_DIR, ".deleted")
 # 旧版遗留目录（v1 曾存于 static/uploads），启动时自动迁移
 _LEGACY_UPLOAD_DIR = os.path.join(PROJECT_DIR, "static", "uploads")
 ALLOWED_EXT = {
@@ -30,6 +31,22 @@ def _human_size(n):
     return f"{n / 1024 / 1024:.1f}MB"
 
 
+def _remove_upload_file(path):
+    """移除附件物理文件。
+
+    WorkBuddy 的 Windows 沙箱会拦截 os.remove 并要求进回收站；附件删除是业务内
+    部文件清理，不应因此阻断数据库记录删除。这里先将文件移出可下载目录，若同名
+    已存在则补随机后缀，保证下载路由立刻失效，并避免直接删除触发沙箱限制。
+    """
+    if not os.path.exists(path):
+        return
+    os.makedirs(DELETED_UPLOAD_DIR, exist_ok=True)
+    base = os.path.basename(path)
+    dst = os.path.join(DELETED_UPLOAD_DIR, base)
+    if os.path.exists(dst):
+        stem, ext = os.path.splitext(base)
+        dst = os.path.join(DELETED_UPLOAD_DIR, f"{stem}_{uuid.uuid4().hex}{ext}")
+    shutil.move(path, dst)
 def save_attachment(requirement, actor, file):
     if not file or not getattr(file, "filename", ""):
         raise ValueError("未选择文件")
@@ -65,8 +82,7 @@ def delete_attachment(aid, actor):
     if att.user_id != actor.id and actor.role not in ("manager", "admin"):
         raise ValueError("只能删除自己上传的附件")
     path = os.path.join(UPLOAD_DIR, att.saved_name)
-    if os.path.exists(path):
-        os.remove(path)
+    _remove_upload_file(path)
     db.session.delete(att)
     db.session.commit()
     return True

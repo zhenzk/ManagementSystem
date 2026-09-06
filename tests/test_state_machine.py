@@ -14,7 +14,6 @@ def app():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
     })
     with app.app_context():
         # 额外补一个普通成员用于认领/协同测试
@@ -60,7 +59,11 @@ def test_happy_path(ctx):
     rs.finish(r, member)
     assert r.status == "testing"
 
-    rs.accept(r, member, "验收通过")
+    # 自提自领（提交人=主认领人）不允许自验收，须经理把关
+    with pytest.raises(rs.RequirementError):
+        rs.accept(r, member, "自验收")
+
+    rs.accept(r, manager, "验收通过")
     assert r.status == "done"
     assert r.acceptance_note == "验收通过"
 
@@ -140,7 +143,8 @@ def test_finish_blocked_by_open_subtask(ctx):
     rs.update_subtask(r.subtasks[0], member, "done", 100)
     rs.finish(r, member)
     assert r.status == "testing"
-    rs.close(r, member)
+    # 自提自领：testing 中的关闭等价于验收，须经理执行
+    rs.close(r, manager)
     assert r.status == "closed"
 
 

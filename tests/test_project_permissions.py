@@ -21,7 +21,6 @@ def penv():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
         "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():
@@ -159,7 +158,7 @@ def test_project_detail_content_isolation(penv):
     h = c.get(f"/projects/{ids['projA_id']}").data.decode()
     assert "项目A需求" in h
     assert "验收通过率" in h
-    assert "项目健康度" in h
+    assert "health-badge" in h  # 健康度改为彩色徽章（打磨包改版）
 
 
 def test_project_member_roles_and_milestones_display(penv):

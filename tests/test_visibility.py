@@ -15,7 +15,6 @@ def env():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "test-secret",
     })
     with app.app_context():
         fa = Factory(name="一汽", code="A", created_at="2026-01-01 00:00:00")

@@ -4,12 +4,13 @@ from datetime import date
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user
 
-from app.utils import role_required, now_str
+from app.utils import role_required, now_str, donut_svg
 from app.extensions import db
 from app.services import user_service
 from app.services import settings_service as ss
 from app.services import requirement_repo as rq
 from app.services.requirement_repo import STATUS_ORDER
+from app.services.dashboard_service import STATUS_COLORS, STATUS_NAMES
 from app.services.visibility import _sees_all
 from app.models import User, LoginLog, OpLog, Factory, RoleTag, Project, Requirement, Subtask, ProjectMemberRole, ProjectMilestone
 
@@ -73,6 +74,17 @@ def settings():
         webhook_enabled=ss.get_bool("webhook_enabled"),
         webhook_type=ss.get_str("webhook_type") or "wecom",
         webhook_url=ss.get_str("webhook_url"))
+
+
+@bp.route("/admin/seed-demo", methods=["POST"])
+@login_required
+@role_required("admin")
+def seed_demo():
+    """一键灌入演示数据（幂等；库内已有较多真实需求时拒绝）。"""
+    from app.services import demo_service
+    ok, msg = demo_service.seed_demo_data()
+    flash(("✅ " if ok else "⚠️ ") + msg)
+    return redirect(url_for("requirements.boards") if ok else url_for("admin.settings"))
 
 
 @bp.route("/factories", methods=["GET", "POST"])
@@ -176,13 +188,30 @@ def projects():
         plist = Project.query.order_by(Project.active.desc(), Project.name).all()
     else:
         plist = list(current_user.member_projects)
+    # 搜索 + 状态筛选（服务端）
+    q = (request.args.get("q") or "").strip().lower()
+    fstatus = request.args.get("status") or ""
+    if q:
+        plist = [p for p in plist
+                 if q in p.name.lower() or q in (p.code or "").lower()
+                 or q in (p.goal or "").lower() or q in (p.description or "").lower()]
+    if fstatus:
+        plist = [p for p in plist if p.status == fstatus]
+    # 需求数一次性聚合，避免模板逐行 count() 的 N+1 查询
+    from app.models import Requirement
+    rows = (db.session.query(Requirement.project_id, db.func.count())
+            .filter(Requirement.is_deleted == 0, Requirement.archived == 0,
+                    Requirement.project_id.in_([p.id for p in plist] or [0]))
+            .group_by(Requirement.project_id).all())
+    req_counts = dict(rows)
     managers = User.query.filter_by(role="manager", active=1).order_by(User.display_name).all()
     members = User.query.filter_by(active=1).order_by(User.display_name).all()
     factories = Factory.query.order_by(Factory.name).all()
     can_create = current_user.role in ("admin", "manager")
     return render_template("projects.html", projects=plist, managers=managers,
                            members=members, factories=factories,
-                           can_create=can_create, can_manage=_can_manage_projects())
+                           can_create=can_create, can_manage=_can_manage_projects(),
+                           req_counts=req_counts, q=q, fstatus=fstatus)
 
 
 @bp.route("/projects/<int:pid>", methods=["GET"])
@@ -225,11 +254,18 @@ def project_detail(pid):
     acceptance_total = by_status.get("testing", 0) + by_status.get("done", 0) + by_status.get("closed", 0)
     acceptance_pass = by_status.get("done", 0) + by_status.get("closed", 0)
     acceptance_rate = round(acceptance_pass * 100 / acceptance_total, 1) if acceptance_total else 0
-    health = "健康"
-    if blocked_tasks > 0 or delayed > 0:
-        health = "风险"
-    elif by_status.get("testing", 0) > 0 or testing_tasks > 0:
-        health = "关注"
+    # 健康度分级：逾期/阻塞 ≥3 为风险，1~2 为关注，测试/验收中有任务也为关注
+    health, health_class = "健康", "h-good"
+    if delayed >= 3 or blocked_tasks >= 3:
+        health, health_class = "风险", "h-bad"
+    elif delayed >= 1 or blocked_tasks >= 1 or testing_tasks > 0:
+        health, health_class = "关注", "h-warn"
+
+    # 需求状态分布环形图（复用全站 SVG 组件）
+    status_segments = [{"value": by_status.get(s, 0), "color": STATUS_COLORS[s],
+                        "label": STATUS_NAMES[s]} for s in STATUS_ORDER]
+    status_donut = donut_svg(status_segments, center_value=str(total), center_label="需求总数")
+    status_legend = [(s, STATUS_NAMES[s], STATUS_COLORS[s], by_status.get(s, 0)) for s in STATUS_ORDER]
 
     # 需求明细仅对有权限者展示（成员/负责经理/审核所有项目者/管理员）
     content_reqs = []
@@ -248,7 +284,9 @@ def project_detail(pid):
                            rate=rate, task_total=task_total, blocked_tasks=blocked_tasks,
                            testing_tasks=testing_tasks, estimate_hours=estimate_hours,
                            actual_hours=actual_hours, acceptance_rate=acceptance_rate,
-                           health=health, content_reqs=content_reqs, can_manage=can_manage,
+                           health=health, health_class=health_class,
+                           status_donut=status_donut, status_legend=status_legend,
+                           content_reqs=content_reqs, can_manage=can_manage,
                            can_view_content=can_view_content, factories=factories,
                            managers=managers, members=members, member_roles=member_roles,
                            milestone_done=milestone_done)
@@ -474,6 +512,7 @@ def edit_user(uid):
                 request.form.get("employment_status") or "active",
                 request.form.get("data_scope") or "factory",
                 request.form.get("factory_id") or None,
+                request.form.get("manager_scope") or None,
             )
             flash("用户信息已更新")
         except ValueError as e:

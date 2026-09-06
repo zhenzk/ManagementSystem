@@ -12,10 +12,10 @@ from app.services import attachment_service as atts
 
 
 def _app():
+    # SECRET_KEY 缺省回退 config.py 默认值，避免在测试里硬编码密钥
     return create_app({
         "TESTING": False,  # 关键：非测试模式才启用 CSRF 校验
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "SECRET_KEY": "csrf-test",
         "PROPAGATE_EXCEPTIONS": False,
     })
 

@@ -11,11 +11,12 @@ import re
 from datetime import datetime
 
 from app.extensions import db
-from app.models import Requirement, Claim, Subtask, Project
+from app.models import Requirement, Claim, Subtask, Project, User
 from app.services.visibility import assigned_project_ids
 from app.utils import now_str, audit
 from app.services import notification_service as ns
 from app.services import settings_service as ss
+from app.services import webhook_service as wh
 
 
 # 角色常量
@@ -31,16 +32,16 @@ REQ_STATES = {"pending", "approved", "planned", "rejected", "in_progress", "test
 # 需求状态机：当前状态 -> 允许触发的动作集合
 #   pending(待经理审核) --approve--> approved(已通过·入池)
 #                       --reject--> rejected(已驳回)
-#   approved(已通过)     --start---> in_progress(首个主认领触发)
+#   approved(已通过)     --start---> in_progress(首个主认领触发 / 经理指派触发)
 #   rejected(已驳回)     --resubmit-> pending(提交人修改后重提)
 #   in_progress(进行中)  --finish--> done(完成)
 #   done                 (终态)
 REQ_TRANSITIONS = {
     "pending": {"approve", "reject"},
-    "approved": {"plan", "start"},
-    "planned": {"start"},
+    "approved": {"plan", "start", "assign"},
+    "planned": {"start", "assign"},
     "rejected": {"resubmit"},
-    "in_progress": {"submit_test"},
+    "in_progress": {"submit_test", "assign"},
     "testing": {"reopen", "close", "accept"},
     "done": set(),
     "closed": set(),
@@ -129,7 +130,9 @@ def create_requirement(actor, fields):
             deadline=deadline,
         )
         db.session.add(r)
-        audit(actor, "提交需求", title)
+        db.session.flush()  # 取 id 生成业务编号
+        r.req_no = f"REQ-{(r.created_at or now_str())[:7].replace('-', '')}-{r.id:04d}"
+        audit(actor, "提交需求", f"{r.req_no} {title}")
         # 管理员开启“自动审批”且提交人本身无审批权时，提交即自动通过
         auto_approve = ss.get_bool("register_auto_approve") and actor.role not in ROLE_MANAGER
         if auto_approve:
@@ -143,6 +146,9 @@ def create_requirement(actor, fields):
                 r,
                 f"{actor.display_name} 提交了需求《{title}》，待你审核",
                 link=f"/req/{r.id}", action="提交需求", exclude_user_id=actor.id)
+        wh.deliver(f"【新需求待审】{r.req_no} {title}",
+                   f"提交人：{actor.display_name}\n优先级：{r.priority}"
+                   + (f"\n截止：{r.deadline}" if r.deadline else ""))
         db.session.commit()
         return r
     except RequirementError:
@@ -178,6 +184,12 @@ def resubmit(requirement, actor, fields):
         requirement.status = "pending"
         requirement.reject_reason = None
         audit(actor, "重新提报需求", f"#{requirement.id}")
+        ns.notify_project_approvers(
+            requirement,
+            f"{actor.display_name} 重新提报了需求《{requirement.title}》，待你复审",
+            link=f"/req/{requirement.id}", action="重新提报")
+        wh.deliver(f"【重新提报】{requirement.req_no} {requirement.title}",
+                   f"提交人：{actor.display_name}，驳回后修改重提，等待复审")
         db.session.commit()
         return "已重新提报，等待审核"
     except RequirementError:
@@ -208,6 +220,8 @@ def review(requirement, actor, decision, reason=None):
             ns.notify(requirement.submitter_id,
                       f"你的需求《{requirement.title}》已通过审核",
                       link=f"/req/{requirement.id}", action="审核通过")
+            wh.deliver(f"【需求通过】{requirement.req_no} {requirement.title}",
+                       f"审核人：{actor.display_name}，已进入需求池等待认领/指派")
             msg = "已通过，需求进入需求池"
         else:
             reason = (reason or "").strip()
@@ -218,6 +232,8 @@ def review(requirement, actor, decision, reason=None):
             ns.notify(requirement.submitter_id,
                       f"你的需求《{requirement.title}》被驳回：{reason}",
                       link=f"/req/{requirement.id}", action="驳回需求")
+            wh.deliver(f"【需求驳回】{requirement.req_no} {requirement.title}",
+                       f"审核人：{actor.display_name}\n原因：{reason}")
             msg = "已驳回"
         db.session.commit()
         return msg
@@ -238,8 +254,163 @@ def plan(requirement, actor):
         ns.notify(requirement.submitter_id,
                   f"你的需求《{requirement.title}》已进入排期阶段",
                   link=f"/req/{requirement.id}", action="需求排期")
+        wh.deliver(f"【需求排期】{requirement.req_no} {requirement.title}",
+                   f"操作人：{actor.display_name}")
         db.session.commit()
         return "需求已标记为已排期"
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("操作失败", 500)
+
+
+# --------------------------------------------------------------------------- #
+# 经理指派 / 主认领转移 / 排期（调度三件套：派活、换人、定期）
+# --------------------------------------------------------------------------- #
+def assign(requirement, actor, assignee_id, note=""):
+    """经理把需求指派给具体责任人。
+
+    - 与认领互补：指派记录在 requirements.assignee_*，供报表与看板展示责任归属；
+    - 指派时若尚无主认领人，自动为被指派人建立主认领记录并把状态推进到 in_progress
+      （保证 finish/验收等依赖主认领的流程可正常运转）；
+    - 已有主认领人时仅更新指派字段，不改动认领关系（换主认领请用 transfer_leader）。
+    """
+    require(actor.role in ROLE_MANAGER, "只有项目经理/管理员可以指派需求", 403)
+    require(requirement.status in ("approved", "planned", "in_progress"),
+            "当前状态不可指派（需已通过审核）", 400)
+    try:
+        assignee = db.session.get(User, int(assignee_id))
+        require(assignee is not None and assignee.active, "被指派人不存在或已停用", 400)
+        requirement.assignee_id = assignee.id
+        requirement.assigned_by = actor.id
+        requirement.assigned_at = now_str()
+        leader = Claim.query.filter_by(req_id=requirement.id, is_leader=1).first()
+        created_leader = False
+        if leader is None:
+            db.session.add(Claim(
+                req_id=requirement.id, user_id=assignee.id, is_leader=1,
+                status="confirmed", claimed_at=now_str(),
+                confirmed_at=now_str(), confirmed_by=actor.id,
+            ))
+            created_leader = True
+        if requirement.status != "in_progress":
+            requirement.status = "in_progress"
+        note = (note or "").strip()
+        audit(actor, "指派需求", f"#{requirement.id} -> {assignee.display_name}"
+              + (f" 备注:{note}" if note else ""))
+        ns.notify(assignee.id,
+                  f"{actor.display_name} 将需求《{requirement.title}》指派给你"
+                  + (f"：{note}" if note else ""),
+                  link=f"/req/{requirement.id}", action="需求指派")
+        if requirement.submitter_id != assignee.id:
+            ns.notify(requirement.submitter_id,
+                      f"你的需求《{requirement.title}》已由经理指派给 {assignee.display_name}",
+                      link=f"/req/{requirement.id}", action="需求指派")
+        wh.deliver(f"【需求指派】{requirement.req_no} {requirement.title}",
+                   f"指派人：{actor.display_name} → 责任人：{assignee.display_name}"
+                   + (f"\n备注：{note}" if note else ""))
+        db.session.commit()
+        msg = "已指派给 " + assignee.display_name
+        if created_leader:
+            msg += "，并自动登记为主认领人"
+        return msg
+    except RequirementError:
+        db.session.rollback()
+        raise
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("指派失败，请重试", 500)
+
+
+def transfer_leader(requirement, actor, new_leader_id, note=""):
+    """经理把主认领人转移给他人（原主认领人离职/请假/调岗时救火）。
+
+    - 原主认领记录降级为普通协同（is_leader=0，保留留痕）；
+    - 新主认领人若无认领记录则自动建立 confirmed 记录；
+    - 同步刷新指派责任人字段，保证责任归属一致。
+    """
+    require(actor.role in ROLE_MANAGER, "只有项目经理/管理员可以转移主认领人", 403)
+    require(requirement.status in ("approved", "planned", "in_progress", "testing"),
+            "当前状态不可转移主认领", 400)
+    try:
+        new_leader = db.session.get(User, int(new_leader_id))
+        require(new_leader is not None and new_leader.active, "新主认领人不存在或已停用", 400)
+        old_leader = Claim.query.filter_by(req_id=requirement.id, is_leader=1).first()
+        require(old_leader is None or old_leader.user_id != new_leader.id,
+                "该成员已是主认领人", 400)
+        if old_leader is not None:
+            old_leader.is_leader = 0
+        existing = Claim.query.filter_by(req_id=requirement.id, user_id=new_leader.id).first()
+        if existing is not None:
+            existing.is_leader = 1
+            existing.status = "confirmed"
+            existing.confirmed_at = now_str()
+            existing.confirmed_by = actor.id
+        else:
+            db.session.add(Claim(
+                req_id=requirement.id, user_id=new_leader.id, is_leader=1,
+                status="confirmed", claimed_at=now_str(),
+                confirmed_at=now_str(), confirmed_by=actor.id,
+            ))
+        requirement.assignee_id = new_leader.id
+        requirement.assigned_by = actor.id
+        requirement.assigned_at = now_str()
+        note = (note or "").strip()
+        old_name = old_leader.user.display_name if old_leader else "（无）"
+        audit(actor, "转移主认领", f"#{requirement.id} {old_name} -> {new_leader.display_name}"
+              + (f" 原因:{note}" if note else ""))
+        for uid in {old_leader.user_id if old_leader else None, requirement.submitter_id} - {None, new_leader.id}:
+            ns.notify(uid,
+                      f"需求《{requirement.title}》主认领人已由 {old_name} 转移为 {new_leader.display_name}"
+                      + (f"：{note}" if note else ""),
+                      link=f"/req/{requirement.id}", action="认领转移")
+        ns.notify(new_leader.id,
+                  f"{actor.display_name} 将需求《{requirement.title}》的主认领转移给你，请尽快接手"
+                  + (f"：{note}" if note else ""),
+                  link=f"/req/{requirement.id}", action="认领转移")
+        wh.deliver(f"【认领转移】{requirement.req_no} {requirement.title}",
+                   f"操作人：{actor.display_name}\n主认领：{old_name} → {new_leader.display_name}")
+        db.session.commit()
+        return f"主认领人已转移给 {new_leader.display_name}"
+    except RequirementError:
+        db.session.rollback()
+        raise
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("转移失败，请重试", 500)
+
+
+def update_schedule(requirement, actor, planned_start=None, planned_end=None, note=""):
+    """经理设置/调整需求计划起止日期（排期）。"""
+    require(actor.role in ROLE_MANAGER, "只有项目经理/管理员可以设置排期", 403)
+    require(requirement.status not in ("closed",), "已关闭的需求不可再排期", 400)
+    for d in (planned_start, planned_end):
+        if d:
+            _validate_deadline(d)
+    if planned_start and planned_end:
+        require(planned_start <= planned_end, "计划开始日期不能晚于计划完成日期", 400)
+    try:
+        old = f"{requirement.planned_start or '—'} ~ {requirement.planned_end or '—'}"
+        requirement.planned_start = planned_start or None
+        requirement.planned_end = planned_end or None
+        new = f"{requirement.planned_start or '—'} ~ {requirement.planned_end or '—'}"
+        note = (note or "").strip()
+        audit(actor, "调整排期", f"#{requirement.id} {old} -> {new}"
+              + (f" 说明:{note}" if note else ""))
+        recipients = ({requirement.submitter_id}
+                      | {c.user_id for c in
+                         Claim.query.filter_by(req_id=requirement.id).all()}) - {actor.id}
+        for uid in recipients:
+            ns.notify(uid,
+                      f"需求《{requirement.title}》排期已调整为 {new}",
+                      link=f"/req/{requirement.id}", action="排期调整")
+        db.session.commit()
+        return f"排期已更新：{new}"
+    except RequirementError:
+        db.session.rollback()
+        raise
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("排期更新失败，请重试", 500)
     except Exception:
         db.session.rollback()
         raise RequirementError("操作失败", 500)
@@ -266,6 +437,8 @@ def claim(requirement, actor):
             ns.notify(requirement.submitter_id,
                       f"你的需求《{requirement.title}》已由 {actor.display_name} 认领并开始处理",
                       link=f"/req/{requirement.id}", action="主认领")
+            wh.deliver(f"【需求认领】{requirement.req_no} {requirement.title}",
+                       f"主认领人：{actor.display_name}，需求进入进行中")
             msg = "认领成功，你是该需求的主认领人；其他成员加入协同需你确认"
         else:
             db.session.add(Claim(
@@ -276,6 +449,8 @@ def claim(requirement, actor):
             ns.notify(leader.user_id,
                       f"{actor.display_name} 申请协同认领需求《{requirement.title}》",
                       link=f"/req/{requirement.id}", action="协同申请")
+            wh.deliver(f"【协同申请】{requirement.req_no} {requirement.title}",
+                       f"申请人：{actor.display_name}，等待主认领人确认")
             msg = "协同认领申请已提交，等待主认领人确认"
         db.session.commit()
         return msg
@@ -305,6 +480,8 @@ def decide_claim(claim, actor, decision):
             ns.notify(claim.user_id,
                       f"你的协同认领申请（需求#{claim.req_id}）已通过",
                       link=f"/req/{claim.req_id}", action="协同确认")
+            wh.deliver(f"【协同确认】{claim.requirement.req_no or ('#' + str(claim.req_id))} {claim.requirement.title}",
+                       f"{claim.user.display_name} 加入协同（确认人：{actor.display_name}）")
             msg = "已确认协同成员加入"
         else:
             claim.status = "rejected"
@@ -392,12 +569,35 @@ def update_subtask(subtask, actor, status, progress, reviewer_id=None,
         raise RequirementError("更新失败", 500)
 
 
-def _is_acceptance_authorized(requirement, actor):
-    """验收/关闭权限：提交人或经理/管理员。
+def _is_acceptance_authorized(requirement, actor, for_close=False):
+    """验收/打回/关闭权限：提交人或经理/管理员。
 
     主认领人负责交付，不默认具备自验收权限；避免“自己提交、自己验收”导致闭环失真。
+    进一步收紧：提交人同时是主认领人（自提自领）时，不得自行验收/打回，须经理把关；
+    仅「关闭已验收通过(done)的需求」视为归档动作，提交人仍可执行。
     """
-    return bool(requirement.submitter_id == actor.id or actor.role in ROLE_MANAGER)
+    if actor.role in ROLE_MANAGER:
+        return True
+    if requirement.submitter_id != actor.id:
+        return False
+    if for_close and requirement.status == "done":
+        return True
+    leader = Claim.query.filter_by(req_id=requirement.id, is_leader=1).first()
+    return not (leader and leader.user_id == actor.id)
+
+
+def can_accept_requirement(requirement, actor):
+    """视图层用：testing 状态下能否显示「验收通过/打回执行」。"""
+    if requirement.status != "testing":
+        return False
+    return _is_acceptance_authorized(requirement, actor)
+
+
+def can_close_requirement(requirement, actor):
+    """视图层用：能否显示「关闭需求」。"""
+    if requirement.status not in ("testing", "done"):
+        return False
+    return _is_acceptance_authorized(requirement, actor, for_close=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -421,6 +621,8 @@ def finish(requirement, actor):
         ns.notify_project_approvers(requirement,
                            f"需求《{requirement.title}》已由 {actor.display_name} 提交测试/验收",
                            link=f"/req/{requirement.id}", action="需求测试", exclude_user_id=actor.id)
+        wh.deliver(f"【提测验收】{requirement.req_no} {requirement.title}",
+                   f"提交人：{actor.display_name}，等待提交人/经理验收")
         db.session.commit()
         return "需求已进入测试/验收阶段"
     except Exception:
@@ -442,6 +644,8 @@ def accept(requirement, actor, note=""):
         ns.notify(requirement.submitter_id,
                   f"你的需求《{requirement.title}》已验收通过",
                   link=f"/req/{requirement.id}", action="需求验收")
+        wh.deliver(f"【验收通过】{requirement.req_no} {requirement.title}",
+                   f"验收人：{actor.display_name}")
         db.session.commit()
         return "需求已验收通过"
     except Exception:
@@ -462,6 +666,8 @@ def reopen(requirement, actor, note=""):
         ns.notify(requirement.submitter_id,
                   f"你的需求《{requirement.title}》验收未通过：{note}",
                   link=f"/req/{requirement.id}", action="需求打回")
+        wh.deliver(f"【验收打回】{requirement.req_no} {requirement.title}",
+                   f"操作人：{actor.display_name}\n原因：{note}")
         db.session.commit()
         return "需求已打回执行"
     except RequirementError:
@@ -473,7 +679,7 @@ def reopen(requirement, actor, note=""):
 
 
 def close(requirement, actor, close_note="", retrospective=""):
-    require(_is_acceptance_authorized(requirement, actor),
+    require(_is_acceptance_authorized(requirement, actor, for_close=True),
             "只有提交人或项目经理/管理员可以关闭需求", 403)
     require(requirement.status in ("testing", "done"), "只有测试/验收中或已验收通过的需求可以关闭", 400)
     try:
@@ -490,6 +696,8 @@ def close(requirement, actor, close_note="", retrospective=""):
         ns.notify(requirement.submitter_id,
                   f"你的需求《{requirement.title}》已关闭",
                   link=f"/req/{requirement.id}", action="需求关闭")
+        wh.deliver(f"【需求关闭】{requirement.req_no} {requirement.title}",
+                   f"操作人：{actor.display_name}")
         db.session.commit()
         return "需求已关闭"
     except Exception:
@@ -521,6 +729,10 @@ def unwithdraw(requirement, actor):
     try:
         requirement.withdrawn = 0
         audit(actor, "重新提交需求", f"#{requirement.id}")
+        ns.notify_project_approvers(
+            requirement,
+            f"{actor.display_name} 重新提交了撤回的需求《{requirement.title}》，待你审核",
+            link=f"/req/{requirement.id}", action="重新提交")
         db.session.commit()
         return "需求已重新提交，等待审核"
     except Exception:

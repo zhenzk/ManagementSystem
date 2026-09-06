@@ -6,7 +6,7 @@ from app.services import auth_service, user_service
 from app.services import settings_service as ss
 from app.models import Factory, User
 from app.extensions import db
-from app.utils import now_str
+from app.utils import now_str, verify_security_answer
 
 bp = Blueprint("auth", __name__, url_prefix="")
 
@@ -58,8 +58,7 @@ def forgot_password():
         elif step == "answer":
             if not user:
                 flash("用户名不存在")
-            elif (request.form.get("answer", "").strip().lower()
-                  == (user.security_answer or "").strip().lower()):
+            elif verify_security_answer(user.security_answer, request.form.get("answer", "")):
                 auth_service.reset_by_question(user)
                 flash("密保验证通过，密码已重置为 123456，请登录后立即修改")
                 return redirect(url_for("auth.login"))

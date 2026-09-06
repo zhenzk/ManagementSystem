@@ -6,6 +6,7 @@ from app.utils import now_str
 
 
 VALID_DATA_SCOPES = {"self", "project", "factory", "all"}
+VALID_MANAGER_SCOPES = {"all", "assigned"}
 VALID_EMPLOYMENT_STATUS = {"active", "inactive", "offboarded"}
 
 
@@ -191,7 +192,8 @@ def set_manager_scope(uid, scope, operator_uid):
 
 
 def update_user(uid, display_name, job_role, dept_name="", title="", manager_user_id=None,
-                employment_status="active", data_scope="factory", factory_id=None):
+                employment_status="active", data_scope="factory", factory_id=None,
+                manager_scope=None):
     """编辑用户基本信息（显示名称 / 岗位 / 组织权限 / 工厂归属）。"""
     user = db.session.get(User, uid)
     if not user:
@@ -205,6 +207,8 @@ def update_user(uid, display_name, job_role, dept_name="", title="", manager_use
         raise ValueError("无效的在职状态")
     if data_scope not in VALID_DATA_SCOPES:
         raise ValueError("无效的数据范围")
+    if manager_scope is not None and manager_scope not in VALID_MANAGER_SCOPES:
+        raise ValueError("无效的审核范围")
     manager = db.session.get(User, int(manager_user_id)) if str(manager_user_id).isdigit() else None
     if manager and manager.id == user.id:
         raise ValueError("直属上级不能是自己")
@@ -223,5 +227,7 @@ def update_user(uid, display_name, job_role, dept_name="", title="", manager_use
     # admin 强制 all，其他角色按表单值
     user.data_scope = "all" if user.role == "admin" else data_scope
     user.can_see_all = 1 if user.data_scope == "all" else 0
+    if user.role == "manager" and manager_scope is not None:
+        user.manager_scope = manager_scope
     db.session.commit()
     return user

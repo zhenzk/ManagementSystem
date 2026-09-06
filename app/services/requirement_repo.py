@@ -95,11 +95,13 @@ def filtered(user, filters=None):
 
     q_text = (filters.get("q") or "").strip().lower()
     if q_text:
+        q_text = q_text.lstrip("#")  # 允许粘贴 "#0001" / "REQ-202608-0001" 直接搜编号
         q = q.filter(or_(
             Requirement.title.ilike(f"%{q_text}%"),
             Requirement.description.ilike(f"%{q_text}%"),
             Requirement.scene.ilike(f"%{q_text}%"),
             Requirement.expect.ilike(f"%{q_text}%"),
+            Requirement.req_no.ilike(f"%{q_text}%"),
             Requirement.submitter.has(User.display_name.ilike(f"%{q_text}%")),
         ))
 
@@ -132,7 +134,11 @@ def filtered(user, filters=None):
 
     assignee_id = filters.get("assignee_id")
     if assignee_id:
-        q = q.join(Claim).filter(Claim.user_id == int(assignee_id))
+        # 责任归属 = 经理指派的责任人 或 认领人（两者任一匹配即可）
+        q = q.filter(or_(
+            Requirement.assignee_id == int(assignee_id),
+            Requirement.claims.any(Claim.user_id == int(assignee_id)),
+        ))
 
     date_from = filters.get("date_from")
     if date_from:

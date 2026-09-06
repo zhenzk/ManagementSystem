@@ -5,6 +5,8 @@ from flask import Blueprint, request, redirect, url_for, render_template
 from flask_login import login_required, current_user
 
 from app.services import report_service
+from app.services import workload_service
+from app.services import schedule_service
 from app.services.dashboard_service import STATUS_ORDER, STATUS_COLORS, STATUS_NAMES
 from app.services import requirement_repo as rq
 from app.models import User, Requirement
@@ -12,6 +14,25 @@ from app.extensions import db
 from app.utils import donut_svg, hbar_svg
 
 bp = Blueprint("reports", __name__, url_prefix="")
+
+
+@bp.route("/workload")
+@login_required
+def workload():
+    """人员负载视图：成员 × 未来 4 周的任务量与工时矩阵（排期看板）。"""
+    weeks = min(max(int(request.args.get("weeks", 4) or 4), 2), 8)
+    data = workload_service.workload_data(current_user, weeks=weeks)
+    return render_template("workload.html", **data)
+
+
+@bp.route("/schedule")
+@login_required
+def schedule_board():
+    """排期总览板：已排期需求的周窗口时间条 + 待排期队列（经理就地设日期）。"""
+    weeks = min(max(int(request.args.get("weeks", 8) or 8), 4), 12)
+    data = schedule_service.schedule_data(current_user, weeks=weeks)
+    data["can_schedule"] = current_user.role in ("manager", "admin")
+    return render_template("schedule.html", **data)
 
 
 @bp.route("/reports")

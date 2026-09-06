@@ -146,9 +146,25 @@ def dashboard_data(user):
     priority_bars = hbar_svg(priority_segments)
     status_legend = [(s, STATUS_NAMES[s], STATUS_COLORS[s], by_status[s]) for s in STATUS_ORDER]
 
+    # 角色工作区：我的需求（提交/认领/被指派的未完结）+ 经理待审批
+    mine_q = base.filter(
+        db.or_(Requirement.submitter_id == user.id,
+               Requirement.assignee_id == user.id,
+               Requirement.claims.any(Claim.user_id == user.id))
+    ).filter(Requirement.status.notin_(["done", "closed", "rejected"]))
+    my_reqs = mine_q.order_by(Requirement.id.desc()).limit(6).all()
+    my_reqs_total = mine_q.count()
+    pending_count, pending_review = 0, []
+    if user.role in ("manager", "admin"):
+        pq = base.filter(Requirement.status == "pending")
+        pending_count = pq.count()
+        pending_review = pq.order_by(Requirement.created_at.asc()).limit(5).all()
+
     return dict(
         by_status=by_status, by_priority=by_priority, overdue=overdue,
         total=total, done_rate=done_rate, attention=attention,
+        my_reqs=my_reqs, my_reqs_total=my_reqs_total,
+        pending_count=pending_count, pending_review=pending_review,
         new_this=new_this, new_last=new_last, done_this=done_this, done_last=done_last,
         project_total=project_total, project_active=project_active,
         milestone_total=milestone_total, milestone_done=milestone_done,

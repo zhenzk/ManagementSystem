@@ -9,7 +9,7 @@
 from datetime import date, datetime
 
 from app.extensions import db
-from app.models import Requirement, Claim, User
+from app.models import Requirement, Claim, User, Subtask
 from app.services import requirement_repo as rq
 from app.services import notification_service as ns
 from app.services import webhook_service as wh
@@ -27,6 +27,44 @@ def overdue(user):
         Requirement.deadline.isnot(None),
         Requirement.deadline < today,
     ).order_by(Requirement.deadline).all()
+
+
+def overdue_subtasks(user):
+    """可见范围内逾期的子任务（未完成且已过截止时间）。
+
+    子任务可见性随需求作用域收窄（IN 子查询），已排除软删/撤回/归档需求。
+    """
+    today = date.today().isoformat()
+    visible_req_ids = rq.active_scope(user).with_entities(Requirement.id).subquery()
+    return (Subtask.query
+            .filter(Subtask.req_id.in_(db.select(visible_req_ids)))
+            .filter(
+                Subtask.status != "done",
+                Subtask.deadline.isnot(None),
+                Subtask.deadline < today,
+            )
+            .order_by(Subtask.deadline).all())
+
+
+def urge_subtask(subtask, actor):
+    """对单个逾期子任务发起催办：通知负责人 + 主认领人 + 需求提交人。"""
+    if subtask.status == "done":
+        raise ValueError("该子任务已完成，无需催办")
+    if not subtask.deadline or subtask.deadline >= date.today().isoformat():
+        raise ValueError("该子任务尚未逾期")
+    req = subtask.requirement
+    uids = {uid for uid in (subtask.assignee_id, req.submitter_id) if uid}
+    leader = Claim.query.filter_by(req_id=req.id, is_leader=1).first()
+    if leader:
+        uids.add(leader.user_id)
+    for uid in uids - {actor.id}:
+        ns.notify(uid,
+                  f"子任务《{subtask.title}》（需求 {req.req_no or f'#{req.id}'}）已逾期"
+                  f"（截止 {subtask.deadline}），请尽快处理",
+                  link=f"/req/{req.id}", action="子任务催办")
+    audit(actor, "子任务催办", f"subtask#{subtask.id} req#{req.id}")
+    db.session.commit()
+    return "已发送子任务催办提醒"
 
 
 def _recipients(req):
@@ -78,11 +116,17 @@ def urge(req, actor):
 
 
 def urge_all(actor):
-    """批量催办可见范围内全部逾期项。返回处理条数。"""
+    """批量催办可见范围内全部逾期项（需求 + 子任务）。返回处理条数。"""
     cnt = 0
     for r in overdue(actor):
         try:
             urge(r, actor)
+            cnt += 1
+        except Exception:
+            db.session.rollback()
+    for st in overdue_subtasks(actor):
+        try:
+            urge_subtask(st, actor)
             cnt += 1
         except Exception:
             db.session.rollback()
