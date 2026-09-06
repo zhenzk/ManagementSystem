@@ -19,7 +19,10 @@ def new(rid):
             request.form.get("assignee_id") or None,
             request.form.get("role_tag", ""),
             request.form.get("deliverable", ""),
-            request.form.get("deadline") or None))
+            request.form.get("deadline") or None,
+            request.form.get("reviewer_id") or None,
+            request.form.get("priority") or "中",
+            request.form.get("estimate_hours") or 0))
     except rs.RequirementError as e:
         flash(e.message)
     return redirect(url_for("requirements.detail", rid=rid))
@@ -31,9 +34,15 @@ def update(sid):
     s = Subtask.query.get_or_404(sid)
     rq.get_visible_or_404(s.req_id, current_user)
     try:
-        flash(rs.update_subtask(s, current_user,
-                                request.form.get("status"),
-                                request.form.get("progress", 0)))
+        flash(rs.update_subtask(
+            s, current_user,
+            request.form.get("status"),
+            request.form.get("progress", 0),
+            request.form.get("reviewer_id") or None,
+            request.form.get("blocked_reason", ""),
+            request.form.get("estimate_hours") or 0,
+            request.form.get("actual_hours") or 0,
+            request.form.get("priority") or "中"))
     except rs.RequirementError as e:
         flash(e.message)
     return redirect(url_for("requirements.detail", rid=s.req_id))

@@ -10,7 +10,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import Factory, User, Requirement
+from app.models import Factory, User, Requirement, Project, ProjectMilestone, Subtask
 
 
 @pytest.fixture
@@ -161,7 +161,7 @@ def test_dashboard_guide_card(env):
     html = c.get("/").data.decode()
     assert 'id="guide"' in html
     assert "使用引导" in html
-    # 引导卡包含四步
+    assert "里程碑完成率" in html
     for step in ("提报需求", "经理审核", "认领与拆解", "推进与完成"):
         assert step in html
 
@@ -190,3 +190,46 @@ def test_member_factory_isolation(env):
     _login(c, "mc")
     h = c.get("/boards").data.decode()
     assert "FB的需求" in h
+
+
+def test_dashboard_project_metrics_follow_project_visibility(env):
+    c, app = env
+    with app.app_context():
+        fa = Factory.query.filter_by(code="FA").first()
+        fb = Factory.query.filter_by(code="FB").first()
+        mb = User.query.filter_by(username="mb").first()
+        mc = User.query.filter_by(username="mc").first()
+        visible_project = Project(name="成员可见项目", status="active", active=1, factory_id=fa.id,
+                                  created_at="2026-01-01 00:00:00")
+        hidden_project = Project(name="成员不可见项目", status="active", active=1, factory_id=fb.id,
+                                 created_at="2026-01-01 00:00:00")
+        db.session.add_all([visible_project, hidden_project])
+        db.session.commit()
+        visible_project.members.append(mb)
+        rv = Requirement(title="可见项目需求", description="d", project_id=visible_project.id, submitter_id=mb.id,
+                         factory_id=fa.id, status="in_progress", created_at="2026-01-01 00:00:00")
+        rh = Requirement(title="不可见项目需求", description="d", project_id=hidden_project.id, submitter_id=mc.id,
+                         factory_id=fb.id, status="in_progress", created_at="2026-01-01 00:00:00")
+        db.session.add_all([rv, rh])
+        db.session.commit()
+        db.session.add(ProjectMilestone(project_id=visible_project.id, name="可见里程碑", status="done",
+                                        created_at="2026-01-01 00:00:00"))
+        db.session.add(ProjectMilestone(project_id=hidden_project.id, name="隐藏里程碑", status="done",
+                                        created_at="2026-01-01 00:00:00"))
+        db.session.add(Subtask(req_id=rv.id, title="可见阻塞", assignee_id=mb.id, status="blocked", progress=10,
+                               blocked_reason="等待", created_at="2026-01-01 00:00:00"))
+        db.session.add(Subtask(req_id=rh.id, title="隐藏阻塞", assignee_id=mc.id, status="blocked", progress=10,
+                               blocked_reason="等待", created_at="2026-01-01 00:00:00"))
+        db.session.commit()
+
+    _login(c, "mb")
+    html = c.get("/").data.decode()
+    assert "项目总数" in html
+    with app.app_context():
+        from app.services import dashboard_service
+        user = User.query.filter_by(username="mb").first()
+        data = dashboard_service.dashboard_data(user)
+        assert data["project_total"] == 1
+        assert data["milestone_total"] == 1
+        assert data["milestone_done"] == 1
+        assert data["blocked_tasks"] == 1

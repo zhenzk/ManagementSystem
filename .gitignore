@@ -33,3 +33,6 @@ Thumbs.db
 
 # WorkBuddy
 .workbuddy/
+
+# 安全扫描历史（本地工具产物）
+.mimosa/

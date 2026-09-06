@@ -6,32 +6,47 @@ from datetime import date
 from sqlalchemy import or_
 
 from app.extensions import db
-from app.models import Requirement, User, Claim
+from app.models import Requirement, User, Claim, Subtask
+from app.services import user_service
 from app.services.visibility import (
     visible_factory_ids, can_view_requirement, assigned_project_ids, member_project_ids,
 )
 
-STATUS_ORDER = ["pending", "approved", "rejected", "in_progress", "done"]
+STATUS_ORDER = ["pending", "approved", "planned", "rejected", "in_progress", "testing", "done", "closed"]
 
 
 def scope(user):
-    """返回已按用户可见性过滤的 Requirement 查询（未执行）。
+    """返回已按 data_scope 过滤的 Requirement 查询（未执行）。
 
-    - admin / 审核所有项目的经理：看全部。
-    - 仅审核指派项目的经理：可见范围 = 本工厂 ∪ 被指派到的项目（跨工厂项目也算）。
-    - member：只看本工厂。"""
-    fids = visible_factory_ids(user)
+    all：全部；self：本人提交/认领/负责子任务；project：self + 归属/负责项目；
+    factory：self + project + 本工厂。经理审核范围只补充项目可见，不直接等同全部数据。
+    """
     q = Requirement.query
-    if fids is None:
+    data_scope = user_service.normalize_data_scope(user)
+    if data_scope == "all":
         return q
-    conds = [Requirement.factory_id.in_(fids)]
-    pids = assigned_project_ids(user)
+
+    conds = [Requirement.submitter_id == user.id]
+    conds.append(Requirement.claims.any(Claim.user_id == user.id))
+    conds.append(Requirement.subtasks.any(or_(Subtask.assignee_id == user.id,
+                                              Subtask.reviewer_id == user.id)))
+
+    if data_scope == "self":
+        return q.filter(or_(*conds))
+
+    pids = assigned_project_ids(user) | member_project_ids(user)
     if pids:
         conds.append(Requirement.project_id.in_(pids))
-    # 成员归属的项目也可跨厂查看
-    mpids = member_project_ids(user)
-    if mpids:
-        conds.append(Requirement.project_id.in_(mpids))
+
+    if data_scope == "factory":
+        fids = visible_factory_ids(user)
+        if fids is None:
+            return q
+        if fids:
+            conds.append(Requirement.factory_id.in_(fids))
+        else:
+            conds.append(Requirement.factory_id.is_(None))
+
     return q.filter(or_(*conds))
 
 
@@ -70,8 +85,8 @@ def dashboard_base(user):
 # 全局搜索 + 多维筛选（阶段2）：可见性 + 软删/撤回隔离始终生效
 # filters 支持的键：q, status(可多值), priority, category, factory_id,
 #                  assignee_id, date_from, date_to
-# 说明：成员只能看本工厂，factory_id 过滤对成员无效（scope 已兜底）；
-#       manager/admin 传 factory_id 才生效。
+# 说明：factory_id 过滤只在用户具备 all 或 factory 范围时作为进一步收窄条件；
+#       self/project 范围不会因传入 factory_id 扩大可见范围。
 # --------------------------------------------------------------------------- #
 def filtered(user, filters=None):
     filters = filters or {}
@@ -107,11 +122,13 @@ def filtered(user, filters=None):
     if project_id:
         q = q.filter(Requirement.project_id == int(project_id))
 
-    # 工厂筛选仅对事业部角色（可见全部）有意义
-    if visible_factory_ids(user) is None:
-        fid = filters.get("factory_id")
-        if fid:
-            q = q.filter(Requirement.factory_id == int(fid))
+    # 工厂筛选只收窄已有可见范围，不扩大 self/project 用户的权限。
+    fid = filters.get("factory_id")
+    fids = visible_factory_ids(user)
+    if fid and fids is None:
+        q = q.filter(Requirement.factory_id == int(fid))
+    elif fid and fids and int(fid) in fids:
+        q = q.filter(Requirement.factory_id == int(fid))
 
     assignee_id = filters.get("assignee_id")
     if assignee_id:
@@ -145,12 +162,12 @@ def boards_lists(user, filters=None, cap=100):
         return items, total
 
     collect, collect_total = _col(["pending", "rejected"])
-    pool, pool_total = _col("approved")
-    doing, doing_total = _col("in_progress")
-    done, done_total = _col("done")
+    pool, pool_total = _col(["approved", "planned"])
+    doing, doing_total = _col(["in_progress", "testing"])
+    done, done_total = _col(["done", "closed"])
     today = date.today().isoformat()
     delayed_q = base.filter(
-        Requirement.status.notin_(["done", "rejected"]),
+        Requirement.status.notin_(["done", "closed", "rejected"]),
         Requirement.deadline.isnot(None),
         Requirement.deadline < today,
     )

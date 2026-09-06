@@ -3,7 +3,23 @@
 from app.extensions import db
 from app.models import User, RoleTag, Factory
 from app.utils import now_str
-from werkzeug.security import generate_password_hash
+
+
+VALID_DATA_SCOPES = {"self", "project", "factory", "all"}
+VALID_EMPLOYMENT_STATUS = {"active", "inactive", "offboarded"}
+
+
+def normalize_data_scope(user):
+    """统一解释用户的数据可见范围，兼容旧 can_see_all 与经理审核范围。"""
+    if user.role == "admin":
+        return "all"
+    if getattr(user, "can_see_all", 0):
+        return "all"
+    if user.role == "manager" and getattr(user, "manager_scope", "all") == "all":
+        return "all"
+    if getattr(user, "data_scope", None) in VALID_DATA_SCOPES:
+        return user.data_scope
+    return "factory"
 
 
 def create_user(username, password, display_name, role, job_role, factory_id=None):
@@ -13,9 +29,12 @@ def create_user(username, password, display_name, role, job_role, factory_id=Non
     if User.query.filter_by(username=username).first():
         raise ValueError("用户名已存在")
     factory = db.session.get(Factory, factory_id) if factory_id else None
+    title = (job_role or "").strip()
     user = User(
         username=username, display_name=(display_name or "").strip(),
-        role=role, job_role=job_role or "", active=1, created_at=now_str(),
+        role=role, job_role=job_role or "", title=title,
+        active=1, employment_status="active", created_at=now_str(),
+        data_scope="all" if role == "admin" else "factory",
         factory_id=factory.id if factory else None,
         factory=factory.name if factory else "",
     )
@@ -171,15 +190,38 @@ def set_manager_scope(uid, scope, operator_uid):
     return user
 
 
-def update_user(uid, display_name, job_role):
-    """编辑用户基本信息（显示名称 / 岗位）。"""
+def update_user(uid, display_name, job_role, dept_name="", title="", manager_user_id=None,
+                employment_status="active", data_scope="factory", factory_id=None):
+    """编辑用户基本信息（显示名称 / 岗位 / 组织权限 / 工厂归属）。"""
     user = db.session.get(User, uid)
     if not user:
         raise ValueError("用户不存在")
     display_name = (display_name or "").strip()
     if not display_name:
         raise ValueError("显示名称不能为空")
+    dept_name = (dept_name or "").strip()
+    title = (title or "").strip() or (job_role or "").strip()
+    if employment_status not in VALID_EMPLOYMENT_STATUS:
+        raise ValueError("无效的在职状态")
+    if data_scope not in VALID_DATA_SCOPES:
+        raise ValueError("无效的数据范围")
+    manager = db.session.get(User, int(manager_user_id)) if str(manager_user_id).isdigit() else None
+    if manager and manager.id == user.id:
+        raise ValueError("直属上级不能是自己")
+    factory = db.session.get(Factory, int(factory_id)) if str(factory_id).isdigit() else None
+    if factory_id and not factory:
+        raise ValueError("工厂不存在")
     user.display_name = display_name
     user.job_role = (job_role or "").strip()
+    user.dept_name = dept_name
+    user.title = title
+    user.manager_user_id = manager.id if manager else None
+    user.factory_id = factory.id if factory else None
+    user.factory = factory.name if factory else ""
+    user.employment_status = employment_status
+    user.active = 1 if employment_status == "active" else 0
+    # admin 强制 all，其他角色按表单值
+    user.data_scope = "all" if user.role == "admin" else data_scope
+    user.can_see_all = 1 if user.data_scope == "all" else 0
     db.session.commit()
     return user

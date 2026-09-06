@@ -193,7 +193,7 @@ def test_notify_project_approvers_scoped(env):
 # 审核范围设置（仅 admin）
 # --------------------------------------------------------------------------- #
 def test_finish_notifies_only_scoped_managers(env):
-    """finish 的“需求完成”通知只发给：项目负责经理 + 审核所有项目的经理 + 管理员；
+    """finish 的“需求测试”通知只发给：项目负责经理 + 审核所有项目的经理 + 管理员；
     不应广播给无关的“仅审核指派项目”经理（看不到该需求）。用 sm（审核所有项目的经理）执行 finish，
     以验证项目负责经理 nma（非执行者）会收到、而无关的仅审核指派经理 nmb 不会收到。"""
     app, fa_id, fb_id, p_id, nm_a_id, nmb_id, sm_id, admin_id = env
@@ -203,8 +203,8 @@ def test_finish_notifies_only_scoped_managers(env):
         nma = db.session.get(User, nm_a_id)
         rs.review(r, nma, "approve")
         rs.claim(r, nma)                   # 主认领进入 in_progress
-        rs.finish(r, db.session.get(User, sm_id))   # 由审核所有项目的经理标记完成
-        recipients = {n.user_id for n in Notification.query.filter_by(action="需求完成").all()}
+        rs.finish(r, db.session.get(User, sm_id))   # 由审核所有项目的经理提交测试
+        recipients = {n.user_id for n in Notification.query.filter_by(action="需求测试").all()}
         assert nm_a_id in recipients        # 项目负责经理（仅审核指派）应收到
         assert admin_id in recipients       # 管理员应收到
         assert nmb_id not in recipients     # 无关的仅审核指派经理（二厂、非本项目）不应收到

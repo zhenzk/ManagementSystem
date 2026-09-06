@@ -21,7 +21,14 @@ class Requirement(db.Model):
     reviewed_at = db.Column(db.String(32))
     reject_reason = db.Column(db.Text)
     deadline = db.Column(db.String(32))              # YYYY-MM-DD
+    testing_at = db.Column(db.String(32))
+    accepted_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    accepted_at = db.Column(db.String(32))
+    acceptance_note = db.Column(db.Text)
+    close_note = db.Column(db.Text)
+    retrospective = db.Column(db.Text)
     completed_at = db.Column(db.String(32))
+    closed_at = db.Column(db.String(32))
 
     # 软删 / 撤回 / 归档
     is_deleted = db.Column(db.Integer, default=0)    # 1=已软删（不物理删除，留审计）
@@ -33,6 +40,7 @@ class Requirement(db.Model):
 
     submitter = db.relationship("User", foreign_keys=[submitter_id], lazy="joined")
     reviewer = db.relationship("User", foreign_keys=[reviewed_by], lazy="joined")
+    accepter = db.relationship("User", foreign_keys=[accepted_by], lazy="joined")
     project = db.relationship(
         "Project", foreign_keys=[project_id], lazy="joined",
         backref=db.backref("requirements", lazy="dynamic"),

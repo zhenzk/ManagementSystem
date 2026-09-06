@@ -202,7 +202,11 @@ def detail(rid):
     role_tags = [t.name for t in RoleTag.query.order_by(RoleTag.id).all()]
     is_leader = bool(leader and leader.user_id == current_user.id)
     can_review = rs.can_review_requirement(current_user, r) and r.status == "pending" and r.withdrawn != 1
+    can_plan = current_user.role in ("manager", "admin") and r.status == "approved"
     can_finish = (is_leader or current_user.role in ("manager", "admin")) and r.status == "in_progress"
+    can_accept = (r.submitter_id == current_user.id or current_user.role in ("manager", "admin")) and r.status == "testing"
+    can_reopen = can_accept
+    can_close = (r.submitter_id == current_user.id or current_user.role in ("manager", "admin")) and r.status in ("testing", "done")
     can_withdraw = (r.submitter_id == current_user.id and r.status == "pending" and r.withdrawn != 1)
     can_delete = ((r.submitter_id == current_user.id and r.status in ("pending", "rejected"))
                   or current_user.role in ("manager", "admin"))
@@ -216,7 +220,8 @@ def detail(rid):
     return render_template("req_detail.html", r=r, claims=claims, subtasks=subtasks,
                            my_claim=my_claim, leader=leader, is_leader=is_leader,
                            members=members, role_tags=role_tags,
-                           can_review=can_review, can_finish=can_finish,
+                           can_review=can_review, can_plan=can_plan, can_finish=can_finish,
+                           can_accept=can_accept, can_reopen=can_reopen, can_close=can_close,
                            can_withdraw=can_withdraw, can_delete=can_delete,
                            can_archive=can_archive,
                            project_managers=project_managers,
@@ -259,12 +264,58 @@ def review(rid):
     return redirect(url_for("requirements.detail", rid=rid))
 
 
+@bp.route("/req/<int:rid>/plan", methods=["POST"])
+@login_required
+def plan(rid):
+    r = rq.get_visible_or_404(rid, current_user)
+    try:
+        flash(rs.plan(r, current_user))
+    except rs.RequirementError as e:
+        flash(e.message)
+    return redirect(url_for("requirements.detail", rid=rid))
+
+
 @bp.route("/req/<int:rid>/finish", methods=["POST"])
 @login_required
 def finish(rid):
     r = rq.get_visible_or_404(rid, current_user)
     try:
         flash(rs.finish(r, current_user))
+    except rs.RequirementError as e:
+        flash(e.message)
+    return redirect(url_for("requirements.detail", rid=rid))
+
+
+@bp.route("/req/<int:rid>/accept", methods=["POST"])
+@login_required
+def accept(rid):
+    r = rq.get_visible_or_404(rid, current_user)
+    try:
+        flash(rs.accept(r, current_user, request.form.get("acceptance_note", "")))
+    except rs.RequirementError as e:
+        flash(e.message)
+    return redirect(url_for("requirements.detail", rid=rid))
+
+
+@bp.route("/req/<int:rid>/reopen", methods=["POST"])
+@login_required
+def reopen(rid):
+    r = rq.get_visible_or_404(rid, current_user)
+    try:
+        flash(rs.reopen(r, current_user, request.form.get("acceptance_note", "")))
+    except rs.RequirementError as e:
+        flash(e.message)
+    return redirect(url_for("requirements.detail", rid=rid))
+
+
+@bp.route("/req/<int:rid>/close", methods=["POST"])
+@login_required
+def close(rid):
+    r = rq.get_visible_or_404(rid, current_user)
+    try:
+        flash(rs.close(r, current_user,
+                       request.form.get("close_note", ""),
+                       request.form.get("retrospective", "")))
     except rs.RequirementError as e:
         flash(e.message)
     return redirect(url_for("requirements.detail", rid=rid))

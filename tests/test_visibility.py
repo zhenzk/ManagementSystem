@@ -5,7 +5,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import User, Factory, Requirement
+from app.models import User, Factory, Requirement, Project, Claim, Subtask
 from app.services import requirement_service as rs
 from app.services.visibility import visible_factory_ids, can_view_requirement
 
@@ -24,10 +24,10 @@ def env():
         db.session.commit()
         fa_id, fb_id = fa.id, fb.id
         ma = User(username="ma", display_name="成员A", role="member",
-                  active=1, created_at="x", factory_id=fa_id, factory="一汽")
+                  active=1, created_at="x", factory_id=fa_id, factory="一汽", data_scope="factory")
         ma.set_password("p")
         mb = User(username="mb", display_name="成员B", role="member",
-                  active=1, created_at="x", factory_id=fb_id, factory="二厂")
+                  active=1, created_at="x", factory_id=fb_id, factory="二厂", data_scope="factory")
         mb.set_password("p")
         db.session.add_all([ma, mb])
         db.session.commit()
@@ -50,7 +50,7 @@ def test_visible_factory_ids_rules(env):
         mgr = User.query.filter_by(username="manager").first()  # 事业部角色
         assert visible_factory_ids(ma) == [fa_id]
         assert visible_factory_ids(mb) == [fb_id]
-        assert visible_factory_ids(mgr) is None          # 看全部
+        assert visible_factory_ids(mgr) is None          # 审核所有项目的经理兼容为看全部
 
 
 def test_cross_factory_detail_forbidden(env):
@@ -88,6 +88,9 @@ def test_manager_sees_all_factories(env):
         ma = User.query.filter_by(username="ma").first()
         r = rs.create_requirement(ma, {"title": "经理可见-A厂", "priority": "中"})
         rid = r.id
+        mgr = User.query.filter_by(username="manager").first()
+        mgr.data_scope = "all"
+        db.session.commit()
     c = app.test_client()
     _login(c, "manager", "manager123")
     assert c.get(f"/req/{rid}").status_code == 200
@@ -118,3 +121,63 @@ def test_grant_see_all_via_service(env):
         assert mb.can_see_all == 1
         mb2 = User.query.filter_by(username="mb").first()
         assert mb2.can_see_all == 1
+
+
+def test_data_scope_self_project_factory_all(env):
+    app, fa_id, fb_id = env
+    with app.app_context():
+        ma = User.query.filter_by(username="ma").first()
+        mb = User.query.filter_by(username="mb").first()
+        proj = Project(name="跨厂项目", factory_id=fb_id, active=1, created_at="2026-01-01 00:00:00")
+        db.session.add(proj)
+        db.session.commit()
+        proj.members.append(ma)
+        own_req = Requirement(title="本人提交", description="d", priority="中", category="通用",
+                              submitter_id=ma.id, factory_id=fa_id, status="pending",
+                              created_at="2026-01-01 00:00:00")
+        claimed_req = Requirement(title="本人认领", description="d", priority="中", category="通用",
+                                  submitter_id=mb.id, factory_id=fb_id, status="in_progress",
+                                  created_at="2026-01-01 00:00:00")
+        task_req = Requirement(title="本人子任务", description="d", priority="中", category="通用",
+                               submitter_id=mb.id, factory_id=fb_id, status="in_progress",
+                               created_at="2026-01-01 00:00:00")
+        project_req = Requirement(title="归属项目", description="d", priority="中", category="通用",
+                                  submitter_id=mb.id, factory_id=fb_id, project_id=proj.id,
+                                  status="in_progress", created_at="2026-01-01 00:00:00")
+        factory_req = Requirement(title="本工厂", description="d", priority="中", category="通用",
+                                  submitter_id=mb.id, factory_id=fa_id, status="in_progress",
+                                  created_at="2026-01-01 00:00:00")
+        hidden_req = Requirement(title="不可见外厂", description="d", priority="中", category="通用",
+                                 submitter_id=mb.id, factory_id=fb_id, status="in_progress",
+                                 created_at="2026-01-01 00:00:00")
+        db.session.add_all([own_req, claimed_req, task_req, project_req, factory_req, hidden_req])
+        db.session.commit()
+        db.session.add(Claim(req_id=claimed_req.id, user_id=ma.id, status="confirmed", is_leader=0,
+                             claimed_at="2026-01-01 00:00:00"))
+        db.session.add(Subtask(req_id=task_req.id, title="任务", assignee_id=ma.id, status="todo",
+                               progress=0, created_at="2026-01-01 00:00:00"))
+        db.session.commit()
+
+        ma.data_scope = "self"
+        db.session.commit()
+        assert can_view_requirement(ma, own_req)
+        assert can_view_requirement(ma, claimed_req)
+        assert can_view_requirement(ma, task_req)
+        assert not can_view_requirement(ma, project_req)
+        assert not can_view_requirement(ma, factory_req)
+
+        ma.data_scope = "project"
+        db.session.commit()
+        assert can_view_requirement(ma, project_req)
+        assert not can_view_requirement(ma, factory_req)
+        assert not can_view_requirement(ma, hidden_req)
+
+        ma.data_scope = "factory"
+        db.session.commit()
+        assert can_view_requirement(ma, factory_req)
+        assert can_view_requirement(ma, project_req)
+        assert not can_view_requirement(ma, hidden_req)
+
+        ma.data_scope = "all"
+        db.session.commit()
+        assert can_view_requirement(ma, hidden_req)

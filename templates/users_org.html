@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}组织与权限 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}组织与权限{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>组织与权限</h1>
+    <div class="sub">维护用户的部门、岗位、直属上级、数据范围、审核范围和工厂归属。</div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-secondary" href="{{ url_for('admin.user_accounts') }}"><i class="bi bi-person-badge"></i> 账号管理</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.user_org') }}"><i class="bi bi-diagram-3"></i> 组织与权限</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="section-title mb-3"><i class="bi bi-diagram-3"></i> 用户组织视图（{{ users|length }}）</div>
+    <div class="text-muted small mb-3">建议将“系统角色”和“岗位/项目职责”分开理解：系统角色控制权限，岗位用于组织与任务协同。</div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle">
+        <thead>
+          <tr>
+            <th>账号</th><th>姓名</th><th>部门</th><th>岗位</th><th>直属上级</th><th>工厂</th><th>数据范围</th><th>审核范围</th><th>在职状态</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for u in users %}
+          <tr>
+            <td>{{ u.username }}</td>
+            <td>{{ u.display_name }}</td>
+            <td>{{ u.dept_name or '—' }}</td>
+            <td>{{ u.title or u.job_role or '—' }}</td>
+            <td>
+              {% set mgr = managers|selectattr('id', 'equalto', u.manager_user_id)|list|first %}
+              {{ mgr.display_name if mgr else '—' }}
+            </td>
+            <td>{{ u.factory or '—' }}</td>
+            <td><span class="badge-soft b-in_progress">{{ u.data_scope_name }}</span></td>
+            <td>
+              {% if u.role == 'manager' %}
+                <span class="badge-soft {% if u.manager_scope == 'all' %}b-done{% else %}b-pending{% endif %}">{{ '审核所有项目' if u.manager_scope == 'all' else '仅审核指派项目' }}</span>
+              {% else %}<span class="text-muted">—</span>{% endif %}
+            </td>
+            <td>
+              {% if u.employment_status == 'active' %}<span class="badge-soft b-done">在岗</span>
+              {% elif u.employment_status == 'inactive' %}<span class="badge-soft b-pending">停用</span>
+              {% else %}<span class="badge-soft b-rejected">离岗</span>{% endif %}
+            </td>
+            <td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.edit_user', uid=u.id) }}">编辑组织/权限</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}账号管理 · {{ APP_TITLE }}{% endblock %}
+{% block page_title %}账号管理{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>账号管理</h1>
+    <div class="sub">维护登录账号、初始密码、启停状态与系统角色。</div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-primary" href="{{ url_for('admin.user_accounts') }}"><i class="bi bi-person-badge"></i> 账号管理</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('admin.user_org') }}"><i class="bi bi-diagram-3"></i> 组织与权限</a>
+  </div>
+</div>
+
+{% set right_col = 'col-12' if not can_manage else 'col-lg-8' %}
+<div class="row g-4">
+  {% if can_manage %}
+  <div class="col-lg-4">
+    <div class="card mb-4">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-person-plus"></i> 新增账号</div>
+        <form method="post" action="{{ url_for('admin.user_accounts') }}">
+          <div class="mb-2"><input name="username" class="form-control" placeholder="登录账号" required></div>
+          <div class="mb-2"><input name="password" type="text" class="form-control" placeholder="初始密码（默认 123456）"></div>
+          <div class="mb-2"><input name="display_name" class="form-control" placeholder="显示名称" required></div>
+          <div class="mb-2"><input name="job_role" class="form-control" placeholder="岗位（如 前端/后端）"></div>
+          <div class="mb-2">
+            <select name="factory_id" class="form-select">
+              <option value="">未分配工厂</option>
+              {% for f in factories %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <select name="role" class="form-select">
+              <option value="member">普通成员</option>
+              <option value="manager">项目经理</option>
+              <option value="admin">系统管理员</option>
+            </select>
+          </div>
+          <button class="btn btn-primary w-100"><i class="bi bi-plus-lg"></i> 创建账号</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-tags"></i> 角色标签</div>
+        <form method="post" action="{{ url_for('admin.roles') }}" class="d-flex gap-2">
+          <input name="name" class="form-control" placeholder="新增标签（如 测试）" required>
+          <button class="btn btn-outline-primary"><i class="bi bi-plus"></i></button>
+        </form>
+        <div class="text-muted small mt-2">用于子任务角色标签，与系统权限角色无关。</div>
+        {% if role_tags %}
+        <div class="mt-3 d-flex flex-wrap gap-2">
+          {% for t in role_tags %}
+          <span class="badge-soft b-pending d-inline-flex align-items-center gap-1">
+            {{ t.name }}
+            <form method="post" action="{{ url_for('admin.delete_role_tag_route', tid=t.id) }}" class="d-inline m-0 p-0 border-0">
+              <button type="submit" class="btn-close" style="font-size:.55rem" title="删除标签"></button>
+            </form>
+          </span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="{{ right_col }}">
+    <div class="card">
+      <div class="card-body">
+        <div class="section-title mb-3"><i class="bi bi-people"></i> 账号列表（{{ users|length }}）</div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead><tr><th>账号</th><th>名称</th><th>系统角色</th><th>工厂</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+            {% for u in users %}
+              <tr>
+                <td>{{ u.username }}</td>
+                <td>{{ u.display_name }}</td>
+                <td>
+                  {% if can_manage and u.id != current_user.id %}
+                  <form method="post" action="{{ url_for('admin.change_role_route', uid=u.id) }}">
+                    <select name="role" class="form-select form-select-sm" style="width:118px" onchange="this.form.submit()">
+                      <option value="member" {% if u.role=='member' %}selected{% endif %}>普通成员</option>
+                      <option value="manager" {% if u.role=='manager' %}selected{% endif %}>项目经理</option>
+                      <option value="admin" {% if u.role=='admin' %}selected{% endif %}>系统管理员</option>
+                    </select>
+                  </form>
+                  {% else %}
+                  <span class="badge-soft {% if u.role=='admin' %}b-rejected{% elif u.role=='manager' %}b-in_progress{% else %}b-pending{% endif %}">{{ u.role_name }}</span>
+                  {% endif %}
+                </td>
+                <td>{{ u.factory or '—' }}</td>
+                <td>{% if u.active %}<span class="badge-soft b-done">启用</span>{% else %}<span class="badge-soft b-rejected">禁用</span>{% endif %}</td>
+                <td class="d-flex gap-1 flex-wrap">
+                  {% if can_manage %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.edit_user', uid=u.id) }}">编辑</a>{% endif %}
+                  {% if can_manage and u.id != current_user.id %}
+                  <form method="post" action="{{ url_for('admin.toggle', uid=u.id) }}"><button class="btn btn-sm btn-outline-secondary">{% if u.active %}禁用{% else %}启用{% endif %}</button></form>
+                  <form method="post" action="{{ url_for('admin.reset', uid=u.id) }}" class="d-flex gap-1">
+                    <input name="password" value="123456" class="form-control form-control-sm" style="width:90px">
+                    <button class="btn btn-sm btn-outline-primary">重置</button>
+                  </form>
+                  {% elif u.id == current_user.id %}<span class="text-muted small">当前账号</span>{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

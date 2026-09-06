@@ -1,6 +1,24 @@
 # ReqManage — Lightweight Requirement Management System
 
-[中文文档](README.zh-CN.md)
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="ReqManage banner" width="100%">
+</p>
+
+<p align="center">
+  <img alt="CI" src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="Flask" src="https://img.shields.io/badge/flask-3.x-black">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
+</p>
+
+<p align="center">
+  <a href="README.zh-CN.md">中文文档</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="docs/DEPLOYMENT.md">Deployment</a> ·
+  <a href="docs/RELEASE_NOTES_v1.0.0.md">Release Notes</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
 A lightweight, self-hosted requirement lifecycle management platform built with **Flask + SQLite/PostgreSQL + server-side rendering**. Designed for intranet teams (factories, workshops, small engineering groups) that want to replace scattered spreadsheets and chat-group requests with a traceable, role-based workflow — zero external services required.
 
@@ -38,11 +56,15 @@ Covers the full lifecycle: **Submit → Manager Review → Requirement Pool → 
 |---|---|
 | ![BI](docs/screenshots/07-bi.png) | ![Mobile](docs/screenshots/08-mobile.png) |
 
+| Showcase Page |
+|---|
+| ![Showcase](docs/screenshots/09-showcase.png) |
+
 ## Tech Stack
 
 | Layer | Choice |
 |---|---|
-| Backend | Python 3.8+ / Flask 3 / Flask-SQLAlchemy / Flask-Login |
+| Backend | Python 3.10+ / Flask 3 / Flask-SQLAlchemy / Flask-Login |
 | Database | SQLite (default, zero-config) or PostgreSQL |
 | Frontend | Server-side Jinja2 templates + Bootstrap 5 (vendored, no CDN) |
 | Charts | Pure server-side SVG (no JavaScript chart libraries) |
@@ -62,16 +84,22 @@ python launch.py        # serves http://127.0.0.1:5000 and opens the browser
 
 Or simply double-click `启动系统.bat` (installs dependencies on first run).
 
-### Option B — Docker PostgreSQL (recommended for teams)
+### Option B — Docker Compose (recommended for teams)
 
 ```bash
-docker run -d --name req-manage-pg -p 5432:5432 \
-  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=req_manage \
-  -v req-manage-pg-data:/var/lib/postgresql/data postgres:16
+git clone <repo-url>
+cd manage
+docker compose up -d --build
+# open http://127.0.0.1:5000
 ```
 
-Then create a `.env` file (see `.env.example`):
+This starts the Flask/Waitress application and PostgreSQL 16. Uploaded attachments are persisted in the `reqmanage_uploads` volume and PostgreSQL data in `reqmanage_pg_data`.
+
+Before production use, edit `docker-compose.yml` and replace `REQ_MANAGE_SECRET_KEY` and database password values.
+
+### Option C — External PostgreSQL
+
+Start a PostgreSQL instance yourself, then create a `.env` file (see `.env.example`):
 
 ```env
 REQ_MANAGE_DB_URI=postgresql+psycopg2://postgres:postgres@localhost:5432/req_manage
@@ -105,7 +133,9 @@ All configuration is via environment variables or a `.env` file:
 |---|---|---|
 | `REQ_MANAGE_DB_URI` | `sqlite:///data.db` | SQLAlchemy database URI (SQLite or PostgreSQL) |
 | `REQ_MANAGE_SECRET_KEY` | dev value | **Set a strong random key in production** |
-| `REQ_MANAGE_CSRF` | `1` | Set `0` to disable CSRF protection (not recommended) |
+| `REQ_MANAGE_CSRF` | `1` | Set `0` to disable CSRF protection (only for trusted tests/dev) |
+
+Health check endpoint: `GET /healthz` returns `{"status":"ok"}` and is used by the Docker health check.
 
 ## Core Workflow
 

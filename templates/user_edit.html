@@ -4,27 +4,74 @@
 
 {% block content %}
 <div class="row justify-content-center">
-  <div class="col-lg-6">
+  <div class="col-lg-8">
     <div class="card">
       <div class="card-body">
-        <div class="section-title mb-3"><i class="bi bi-person-gear"></i> 编辑用户资料</div>
+        <div class="section-title mb-3"><i class="bi bi-person-gear"></i> 编辑组织与权限</div>
         <form method="post" action="{{ url_for('admin.edit_user', uid=u.id) }}">
-          <div class="mb-3">
-            <label class="form-label">登录账号</label>
-            <input class="form-control" value="{{ u.username }}" disabled>
-            <div class="form-text">登录账号不可修改。</div>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">登录账号</label>
+              <input class="form-control" value="{{ u.username }}" disabled>
+              <div class="form-text">登录账号不可修改。</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">显示名称 <span class="text-danger">*</span></label>
+              <input name="display_name" class="form-control" value="{{ u.display_name }}" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">岗位（旧字段）</label>
+              <input name="job_role" class="form-control" value="{{ u.job_role or '' }}" placeholder="如 前端 / 后端 / 测试">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">岗位名称（新语义）</label>
+              <input name="title" class="form-control" value="{{ u.title or '' }}" placeholder="如 产品经理 / 项目经理 / 开发工程师">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">部门</label>
+              <input name="dept_name" class="form-control" value="{{ u.dept_name or '' }}" placeholder="如 数字化中心 / 设备部">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">直属上级</label>
+              <select name="manager_user_id" class="form-select">
+                <option value="">未设置</option>
+                {% for m in managers %}
+                <option value="{{ m.id }}" {% if u.manager_user_id == m.id %}selected{% endif %} {% if m.id == u.id %}disabled{% endif %}>{{ m.display_name }}（{{ m.username }}）</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">所属工厂</label>
+              <select name="factory_id" class="form-select">
+                <option value="">未分配工厂</option>
+                {% for f in factories %}
+                <option value="{{ f.id }}" {% if u.factory_id == f.id %}selected{% endif %}>{{ f.name }}{% if f.code %}（{{ f.code }}）{% endif %}</option>
+                {% endfor %}
+              </select>
+              <div class="form-text">“本工厂”数据范围以这里的工厂归属为准。</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">在职状态</label>
+              <select name="employment_status" class="form-select">
+                <option value="active" {% if (u.employment_status or 'active') == 'active' %}selected{% endif %}>在岗</option>
+                <option value="inactive" {% if u.employment_status == 'inactive' %}selected{% endif %}>停用</option>
+                <option value="offboarded" {% if u.employment_status == 'offboarded' %}selected{% endif %}>离岗</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">数据范围</label>
+              <select name="data_scope" class="form-select">
+                <option value="self" {% if u.data_scope == 'self' %}selected{% endif %}>仅本人</option>
+                <option value="project" {% if u.data_scope == 'project' %}selected{% endif %}>本项目</option>
+                <option value="factory" {% if (u.data_scope or 'factory') == 'factory' %}selected{% endif %}>本工厂</option>
+                <option value="all" {% if u.data_scope == 'all' %}selected{% endif %}>全部数据</option>
+              </select>
+              <div class="form-text">管理员会自动强制为“全部数据”。</div>
+            </div>
           </div>
-          <div class="mb-3">
-            <label class="form-label">显示名称 <span class="text-danger">*</span></label>
-            <input name="display_name" class="form-control" value="{{ u.display_name }}" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">岗位</label>
-            <input name="job_role" class="form-control" value="{{ u.job_role or '' }}" placeholder="如 前端 / 后端 / 测试">
-          </div>
-          <div class="d-flex gap-2">
+          <div class="d-flex gap-2 mt-4">
             <button class="btn btn-primary"><i class="bi bi-check-lg"></i> 保存</button>
-            <a class="btn btn-outline-secondary" href="{{ url_for('admin.users') }}">返回</a>
+            <a class="btn btn-outline-secondary" href="{{ url_for('admin.user_org') }}">返回</a>
           </div>
         </form>
       </div>

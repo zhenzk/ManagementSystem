@@ -45,7 +45,7 @@ def factory_report(user):
             db.session.query(Requirement.factory_id, db.func.count())
             .filter(Requirement.factory_id.in_(fac_ids),
                     Requirement.is_deleted == 0, Requirement.withdrawn == 0,
-                    Requirement.status.notin_(["done", "rejected"]),
+                    Requirement.status.notin_(["done", "closed", "rejected"]),
                     Requirement.deadline.isnot(None),
                     Requirement.deadline < today)
             .group_by(Requirement.factory_id).all()
@@ -68,8 +68,8 @@ def factory_report(user):
         rows = []
         for f in factories:
             by_status = {s: status_map.get(f.id, {}).get(s, 0) for s in STATUS_ORDER}
-            active = by_status["in_progress"] + by_status["done"]
-            rate = round(by_status["done"] * 100 / active, 1) if active else 0
+            active = by_status["in_progress"] + by_status["testing"] + by_status["done"] + by_status["closed"]
+            rate = round((by_status["done"] + by_status["closed"]) * 100 / active, 1) if active else 0
             rows.append(dict(
                 factory=f, total=sum(by_status.values()), by_status=by_status, rate=rate,
                 overdue=overdue_map.get(f.id, 0),
@@ -88,8 +88,8 @@ def factory_report(user):
 
     grand_total = sum(r["total"] for r in rows)
     grand_overdue = sum(r["overdue"] for r in rows)
-    grand_done = sum(r["by_status"]["done"] for r in rows)
-    grand_active = sum(r["by_status"]["in_progress"] + r["by_status"]["done"] for r in rows)
+    grand_done = sum(r["by_status"]["done"] + r["by_status"].get("closed", 0) for r in rows)
+    grand_active = sum(r["by_status"]["in_progress"] + r["by_status"].get("testing", 0) + r["by_status"]["done"] + r["by_status"].get("closed", 0) for r in rows)
     grand_rate = round(grand_done * 100 / grand_active, 1) if grand_active else 0
 
     return dict(rows=rows, compare=compare, factories=factories,

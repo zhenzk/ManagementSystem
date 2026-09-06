@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.svg') }}">
   <title>登录 · 数字化需求管理系统</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
@@ -54,8 +56,9 @@
           </a>
         </div>
         {% endif %}
-        <div class="text-center mt-2">
+        <div class="text-center mt-2 d-flex justify-content-center gap-3 flex-wrap">
           <a href="{{ url_for('auth.forgot_password') }}" class="text-decoration-none small">忘记密码？</a>
+          <a href="{{ url_for('pages.showcase') }}" class="text-decoration-none small">项目介绍</a>
         </div>
       </div>
     </div>

@@ -4,8 +4,9 @@
 
 {% macro status_badge(s) %}<span class="badge-soft b-{{ s }}">{{ STATUS_NAMES.get(s, s) }}</span>{% endmacro %}
 {% macro claim_badge(s) %}<span class="badge-soft {% if s=='confirmed' %}b-done{% elif s=='rejected' %}b-rejected{% else %}b-pending{% endif %}">{{ {'pending':'待确认','confirmed':'已确认','rejected':'已拒绝'}.get(s, s) }}</span>{% endmacro %}
-{% macro task_badge(s) %}<span class="badge-soft {% if s=='done' %}b-done{% elif s=='doing' %}b-in_progress{% else %}b-pending{% endif %}">{{ {'done':'已完成','doing':'进行中','todo':'待开始'}.get(s, s) }}</span>{% endmacro %}
+{% macro task_badge(s) %}<span class="badge-soft {% if s=='done' %}b-done{% elif s=='doing' %}b-in_progress{% elif s=='blocked' %}b-rejected{% elif s=='testing' %}b-approved{% else %}b-pending{% endif %}">{{ {'done':'已完成','doing':'进行中','todo':'待开始','blocked':'已阻塞','testing':'测试中'}.get(s, s) }}</span>{% endmacro %}
 {% macro can_operate() %}{{ is_leader or current_user.role in ('manager','admin') }}{% endmacro %}
+{% set lifecycle = {'pending':'待审核','approved':'待排期/待认领','planned':'已排期','in_progress':'执行中','testing':'测试/验收中','closed':'已关闭','rejected':'已驳回','done':'已完成'} %}
 
 {% block content %}
 <div class="detail-hero">
@@ -52,6 +53,9 @@
       <div class="card-body">
         <div class="section-title mb-3"><i class="bi bi-card-text"></i> 需求说明</div>
         <div class="mb-3"><div class="text-muted small">背景 / 描述</div><div>{{ r.description or '—' }}</div></div>
+        <div class="mb-3"><div class="text-muted small">当前阶段</div><div>{{ lifecycle.get(r.status, r.status) }}</div></div>
+        {% if r.accepted_at %}<div class="mb-3"><div class="text-muted small">验收记录</div><div>验收人：{{ r.accepter.display_name if r.accepter else '?' }} · {{ r.accepted_at }}{% if r.acceptance_note %} · {{ r.acceptance_note }}{% endif %}</div></div>{% endif %}
+        {% if r.closed_at %}<div class="mb-3"><div class="text-muted small">关闭记录</div><div>{{ r.closed_at }}{% if r.close_note %} · 关闭说明：{{ r.close_note }}{% endif %}</div>{% if r.retrospective %}<div class="text-muted small mt-1">复盘摘要：{{ r.retrospective }}</div>{% endif %}</div>{% endif %}
         {% if r.scene %}<div class="mb-3"><div class="text-muted small">应用场景</div><div>{{ r.scene }}</div></div>{% endif %}
         {% if r.expect %}<div class="mb-0"><div class="text-muted small">预期效果</div><div>{{ r.expect }}</div></div>{% endif %}
       </div>
@@ -64,20 +68,32 @@
         {% if can_operate() %}
         <form method="post" action="{{ url_for('tasks.new', rid=r.id) }}" class="row g-2 align-items-end mb-3 p-3 rounded" style="background:var(--surface-2);border:1px solid var(--border)">
           <div class="col-12"><input name="title" class="form-control" placeholder="子任务标题" required></div>
-          <div class="col-6">
+          <div class="col-md-4">
             <select name="assignee_id" class="form-select">
               <option value="">负责人（可选）</option>
               {% for m in members %}<option value="{{ m.id }}">{{ m.display_name }}</option>{% endfor %}
             </select>
           </div>
-          <div class="col-6">
+          <div class="col-md-4">
+            <select name="reviewer_id" class="form-select">
+              <option value="">验收人（可选）</option>
+              {% for m in members %}<option value="{{ m.id }}">{{ m.display_name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <select name="priority" class="form-select">
+              <option value="高">高优先级</option><option value="中" selected>中优先级</option><option value="低">低优先级</option>
+            </select>
+          </div>
+          <div class="col-md-6">
             <select name="role_tag" class="form-select">
               <option value="">角色标签</option>
               {% for t in role_tags %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
             </select>
           </div>
-          <div class="col-8"><input name="deliverable" class="form-control" placeholder="交付标准"></div>
-          <div class="col-4"><input type="date" name="deadline" class="form-control"></div>
+          <div class="col-md-3"><input name="estimate_hours" type="number" step="0.5" min="0" class="form-control" placeholder="预估工时"></div>
+          <div class="col-md-3"><input type="date" name="deadline" class="form-control"></div>
+          <div class="col-12"><input name="deliverable" class="form-control" placeholder="交付标准"></div>
           <div class="col-12"><button class="btn btn-primary w-100"><i class="bi bi-plus"></i> 添加子任务</button></div>
         </form>
         {% endif %}
@@ -90,22 +106,44 @@
           </div>
           <div class="text-muted small mt-1">
             负责人：{{ s.assignee.display_name if s.assignee else '未分配' }}
+            {% if s.reviewer %}· 验收人：{{ s.reviewer.display_name }}{% endif %}
             {% if s.role_tag %}· {{ s.role_tag }}{% endif %}
+            {% if s.priority %}· {{ s.priority }}优先级{% endif %}
             {% if s.deadline %}· 截止 {{ s.deadline }}{% endif %}
           </div>
           {% if s.deliverable %}<div class="small text-muted">交付：{{ s.deliverable }}</div>{% endif %}
+          {% if s.blocked_reason %}<div class="small text-danger mt-1">阻塞原因：{{ s.blocked_reason }}</div>{% endif %}
+          <div class="small text-muted mt-1">预估工时：{{ '%.1f'|format(s.estimate_hours or 0) }}h · 实际工时：{{ '%.1f'|format(s.actual_hours or 0) }}h</div>
           <div class="progress mt-2"><div class="progress-bar" style="width:{{ s.progress }}%"></div></div>
           {% if s.assignee_id == current_user.id or can_operate() %}
           <form method="post" action="{{ url_for('tasks.update', sid=s.id) }}" class="row g-2 align-items-end mt-2">
-            <div class="col-5">
+            <div class="col-md-3">
               <select name="status" class="form-select form-select-sm">
                 <option value="todo" {% if s.status=='todo' %}selected{% endif %}>待开始</option>
                 <option value="doing" {% if s.status=='doing' %}selected{% endif %}>进行中</option>
+                <option value="blocked" {% if s.status=='blocked' %}selected{% endif %}>已阻塞</option>
+                <option value="testing" {% if s.status=='testing' %}selected{% endif %}>测试中</option>
                 <option value="done" {% if s.status=='done' %}selected{% endif %}>已完成</option>
               </select>
             </div>
-            <div class="col-4"><input type="number" name="progress" min="0" max="100" value="{{ s.progress }}" class="form-control form-control-sm"></div>
-            <div class="col-3"><button class="btn btn-sm btn-outline-primary w-100">更新</button></div>
+            <div class="col-md-2"><input type="number" name="progress" min="0" max="100" value="{{ s.progress }}" class="form-control form-control-sm"></div>
+            <div class="col-md-2"><input type="number" name="estimate_hours" min="0" step="0.5" value="{{ s.estimate_hours or 0 }}" class="form-control form-control-sm" placeholder="预估"></div>
+            <div class="col-md-2"><input type="number" name="actual_hours" min="0" step="0.5" value="{{ s.actual_hours or 0 }}" class="form-control form-control-sm" placeholder="实际"></div>
+            <div class="col-md-3">
+              <select name="reviewer_id" class="form-select form-select-sm">
+                <option value="">验收人</option>
+                {% for m in members %}<option value="{{ m.id }}" {% if s.reviewer_id == m.id %}selected{% endif %}>{{ m.display_name }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-md-2">
+              <select name="priority" class="form-select form-select-sm">
+                <option value="高" {% if s.priority=='高' %}selected{% endif %}>高</option>
+                <option value="中" {% if (s.priority or '中')=='中' %}selected{% endif %}>中</option>
+                <option value="低" {% if s.priority=='低' %}selected{% endif %}>低</option>
+              </select>
+            </div>
+            <div class="col-md-8"><input name="blocked_reason" value="{{ s.blocked_reason or '' }}" class="form-control form-control-sm" placeholder="阻塞原因（状态=已阻塞时必填）"></div>
+            <div class="col-md-2"><button class="btn btn-sm btn-outline-primary w-100">更新</button></div>
           </form>
           {% endif %}
         </div>
@@ -224,12 +262,58 @@
     </div>
     {% endif %}
 
+    {% if can_plan %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="{{ url_for('requirements.plan', rid=r.id) }}">
+          <button class="btn btn-outline-primary w-100"><i class="bi bi-calendar-check"></i> 标记为已排期</button>
+          <div class="text-muted small mt-2 text-center">通过审核后进入排期阶段</div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
     {% if can_finish %}
     <div class="card mb-4">
       <div class="card-body">
         <form method="post" action="{{ url_for('requirements.finish', rid=r.id) }}">
-          <button class="btn btn-primary w-100"><i class="bi bi-flag"></i> 标记需求完成</button>
+          <button class="btn btn-primary w-100"><i class="bi bi-bezier2"></i> 提交测试/验收</button>
           <div class="text-muted small mt-2 text-center">需所有子任务已完成</div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can_accept %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="{{ url_for('requirements.accept', rid=r.id) }}">
+          <textarea name="acceptance_note" class="form-control mb-2" rows="2" placeholder="验收说明（可选）"></textarea>
+          <button class="btn btn-success w-100"><i class="bi bi-check2-circle"></i> 验收通过</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can_reopen %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="{{ url_for('requirements.reopen', rid=r.id) }}">
+          <textarea name="acceptance_note" class="form-control mb-2" rows="2" placeholder="打回执行原因（必填）" required></textarea>
+          <button class="btn btn-outline-danger w-100"><i class="bi bi-arrow-counterclockwise"></i> 打回执行</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can_close %}
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="{{ url_for('requirements.close', rid=r.id) }}">
+          <textarea name="close_note" class="form-control mb-2" rows="2" placeholder="关闭说明（可选）"></textarea>
+          <textarea name="retrospective" class="form-control mb-2" rows="2" placeholder="复盘摘要（可选）"></textarea>
+          <button class="btn btn-primary w-100"><i class="bi bi-archive"></i> 关闭需求</button>
+          <div class="text-muted small mt-2 text-center">关闭后进入最终闭环状态</div>
         </form>
       </div>
     </div>
@@ -239,7 +323,7 @@
       <div class="card-body">
         <div class="section-title mb-3"><i class="bi bi-people"></i> 认领与协同</div>
 
-        {% if r.status in ('approved','in_progress') and not my_claim %}
+        {% if r.status in ('approved','planned','in_progress') and not my_claim %}
         <form method="post" action="{{ url_for('claims.claim', rid=r.id) }}" class="mb-3">
           <button class="btn btn-primary w-100"><i class="bi bi-hand-index-thumb"></i> 认领 / 申请协同</button>
         </form>

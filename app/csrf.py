@@ -11,6 +11,7 @@
 测试/特殊场景可通过 config 关闭：TESTING=True 或 WTF_CSRF_ENABLED=False。
 """
 import hmac
+import os
 import secrets
 
 from flask import abort, request, session
@@ -35,6 +36,8 @@ def csrf_enabled(app):
     if app.config.get("WTF_CSRF_ENABLED") is False:
         return False
     if app.config.get("CSRF_ENABLED") is False:
+        return False
+    if os.environ.get("REQ_MANAGE_CSRF", "1").strip().lower() in {"0", "false", "no", "off"}:
         return False
     return True
 

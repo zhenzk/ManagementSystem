@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReqManage Showcase · 数字化需求管理系统</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/favicon.svg') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body class="showcase-page">
+  <header class="showcase-hero">
+    <div class="showcase-shell">
+      <div class="showcase-topnav">
+        <div class="showcase-brand">
+          <img src="{{ url_for('static', filename='img/logo.svg') }}" alt="ReqManage logo">
+          <div>
+            <div class="showcase-brand-title">ReqManage</div>
+            <div class="showcase-brand-sub">轻量需求管理系统 · GitHub Showcase</div>
+          </div>
+        </div>
+        <div class="showcase-links">
+          <a class="btn btn-outline-secondary btn-sm" href="#shots"><i class="bi bi-images"></i> 查看截图</a>
+          <a class="btn btn-outline-secondary btn-sm" href="#fit"><i class="bi bi-diagram-3"></i> 适用场景</a>
+          <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}"><i class="bi bi-box-arrow-in-right"></i> 登录系统</a>
+        </div>
+      </div>
+
+      <div class="showcase-hero-body">
+        <div class="showcase-copy">
+          <div class="showcase-kicker">Self-hosted · Intranet-ready · Flask + SQLite / PostgreSQL · Open-source friendly</div>
+          <h1>一个更适合中小团队与工厂场景的需求管理系统。</h1>
+          <p>
+            ReqManage 把“提报、审核、认领、拆分、推进、汇报、审计”放进同一套干净、可部署、可开源展示的系统里。
+            它不是大而全的企业平台，而是一个<strong>可快速落地、可内部部署、可持续维护</strong>的实用型项目。
+          </p>
+          <div class="showcase-actions">
+            <a class="btn btn-primary" href="{{ url_for('auth.login') }}"><i class="bi bi-play-circle"></i> 进入系统</a>
+            <a class="btn btn-outline-secondary" href="#shots"><i class="bi bi-window-stack"></i> 看界面截图</a>
+            <a class="btn btn-outline-secondary" href="#deploy"><i class="bi bi-box-seam"></i> 看部署方式</a>
+          </div>
+          <div class="showcase-badges">
+            <span class="showcase-pill">83 tests passing</span>
+            <span class="showcase-pill">Docker Compose ready</span>
+            <span class="showcase-pill">CI ready</span>
+            <span class="showcase-pill">CSRF + Authenticated attachments</span>
+            <span class="showcase-pill">中英双语文档</span>
+          </div>
+        </div>
+
+        <div class="showcase-panel">
+          <div class="showcase-hero-shot">
+            <img src="{{ url_for('static', filename='img/screenshots/09-showcase.png') }}" alt="ReqManage showcase">
+          </div>
+          <div class="showcase-metrics">
+            <div class="metric-card"><span>功能闭环</span><b>需求 → 报表</b></div>
+            <div class="metric-card"><span>部署方式</span><b>Source / Docker / EXE</b></div>
+            <div class="metric-card"><span>协作能力</span><b>评论 / 附件 / 通知</b></div>
+            <div class="metric-card"><span>展示资产</span><b>README / CI / Security</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="showcase-main showcase-shell">
+    <section class="showcase-section">
+      <div class="showcase-section-head">
+        <div>
+          <div class="eyebrow">Why this project</div>
+          <h2>为什么它适合做一个“好看又实用”的开源项目</h2>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6 col-xl-3"><div class="showcase-feature"><i class="bi bi-kanban"></i><h3>完整闭环</h3><p>从提报到审核、认领、拆任务、报表与审计，链路完整，不是只停留在表单和列表页。</p></div></div>
+        <div class="col-md-6 col-xl-3"><div class="showcase-feature"><i class="bi bi-buildings"></i><h3>适合内网团队</h3><p>工厂、项目、角色可见性边界清晰，贴近制造业、研发支持和内部流程场景。</p></div></div>
+        <div class="col-md-6 col-xl-3"><div class="showcase-feature"><i class="bi bi-file-earmark-bar-graph"></i><h3>汇报友好</h3><p>日报、周报、工厂聚合报表和 BI 大屏都能直接拿来做管理汇报与投屏展示。</p></div></div>
+        <div class="col-md-6 col-xl-3"><div class="showcase-feature"><i class="bi bi-shield-check"></i><h3>发布友好</h3><p>自带 Docker、CI、Issue/PR 模板、Security、部署文档和截图，适合作为正式仓库发布。</p></div></div>
+      </div>
+    </section>
+
+    <section class="showcase-section" id="fit">
+      <div class="showcase-section-head">
+        <div>
+          <div class="eyebrow">Best fit</div>
+          <h2>适用场景</h2>
+        </div>
+      </div>
+      <div class="showcase-fit-grid">
+        <div class="fit-card"><h3>工厂数字化需求</h3><p>设备、工艺、质量、IT 系统类需求统一提报与跟踪。</p></div>
+        <div class="fit-card"><h3>小团队需求池</h3><p>替代 Excel、微信群、口头跟踪，让任务拆分和责任归属更清晰。</p></div>
+        <div class="fit-card"><h3>内网部署项目</h3><p>没有复杂云依赖，适合内网、局域网和离线环境快速落地。</p></div>
+        <div class="fit-card"><h3>开源展示仓库</h3><p>带截图、文档、部署资产，适合直接发布到 GitHub 做作品展示。</p></div>
+      </div>
+    </section>
+
+    <section class="showcase-section">
+      <div class="showcase-section-head">
+        <div>
+          <div class="eyebrow">Compare</div>
+          <h2>这个项目更偏向什么</h2>
+        </div>
+      </div>
+      <div class="showcase-compare card">
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead>
+              <tr>
+                <th>维度</th>
+                <th>ReqManage</th>
+                <th>重型企业平台</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>定位</td><td>轻量、可自部署、快速落地</td><td>大而全、配置复杂</td></tr>
+              <tr><td>部署成本</td><td>低，支持 SQLite / Docker / Windows EXE</td><td>较高，通常需要更重依赖</td></tr>
+              <tr><td>目标用户</td><td>中小团队、工厂、内网项目</td><td>大型组织 / 多租户场景</td></tr>
+              <tr><td>开源展示友好度</td><td>高，资产和文档完整</td><td>通常更偏企业交付，不一定适合个人展示</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="showcase-section" id="shots">
+      <div class="showcase-section-head">
+        <div>
+          <div class="eyebrow">Screenshots</div>
+          <h2>界面一览</h2>
+        </div>
+      </div>
+      <div class="showcase-shot-grid">
+        <figure class="showcase-shot"><img src="{{ url_for('static', filename='img/screenshots/01-login.png') }}" alt="登录页"><figcaption>登录页</figcaption></figure>
+        <figure class="showcase-shot"><img src="{{ url_for('static', filename='img/screenshots/02-dashboard.png') }}" alt="仪表盘"><figcaption>仪表盘</figcaption></figure>
+        <figure class="showcase-shot"><img src="{{ url_for('static', filename='img/screenshots/03-boards.png') }}" alt="需求看板"><figcaption>需求看板</figcaption></figure>
+        <figure class="showcase-shot"><img src="{{ url_for('static', filename='img/screenshots/04-requirement-detail.png') }}" alt="需求详情"><figcaption>需求详情</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="showcase-section" id="deploy">
+      <div class="showcase-section-head">
+        <div>
+          <div class="eyebrow">Deployment</div>
+          <h2>上手方式</h2>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-lg-4"><div class="showcase-stack-card"><h3>源码运行</h3><p>适合本地试用和二开。</p><pre>pip install -r requirements.txt
+python launch.py</pre></div></div>
+        <div class="col-lg-4"><div class="showcase-stack-card"><h3>Docker Compose</h3><p>适合团队内网快速部署。</p><pre>docker compose up -d --build</pre></div></div>
+        <div class="col-lg-4"><div class="showcase-stack-card"><h3>Windows EXE</h3><p>适合没有 Python 环境的现场机器。</p><pre>dist/需求管理系统.exe</pre></div></div>
+      </div>
+    </section>
+
+    <section class="showcase-section">
+      <div class="showcase-cta card">
+        <div>
+          <div class="eyebrow">Call to action</div>
+          <h2>想快速看效果？</h2>
+          <p>你可以直接进入系统，也可以先看截图、健康检查和 README 资产，再决定是否部署。</p>
+        </div>
+        <div class="showcase-actions">
+          <a class="btn btn-primary" href="{{ url_for('auth.login') }}"><i class="bi bi-box-arrow-in-right"></i> 登录系统</a>
+          <a class="btn btn-outline-secondary" href="#shots"><i class="bi bi-images"></i> 浏览截图</a>
+          <a class="btn btn-outline-secondary" href="{{ url_for('pages.healthz') }}"><i class="bi bi-heart-pulse"></i> 健康检查</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="showcase-footer">
+    <div class="showcase-shell">
+      <div>ReqManage · Lightweight Requirement Management for small teams and intranet workflows.</div>
+      <div class="links">
+        <a href="#fit">Best fit</a>
+        <a href="#shots">Screenshots</a>
+        <a href="{{ url_for('auth.login') }}">Login</a>
+        <a href="{{ url_for('pages.healthz') }}">Health</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -62,7 +62,8 @@ def create_app(config=None):
     from app.models import CATEGORIES
     role_names = {"member": "普通成员", "manager": "项目经理", "admin": "系统管理员"}
     status_names = {"pending": "待经理审核", "approved": "已通过·待认领",
-                    "rejected": "已驳回", "in_progress": "进行中", "done": "已完成"}
+                    "planned": "已排期", "rejected": "已驳回", "in_progress": "进行中",
+                    "testing": "测试/验收中", "done": "已完成", "closed": "已关闭"}
 
     @app.context_processor
     def inject_globals():
@@ -153,7 +154,8 @@ def _seed_defaults():
         for username, pwd, name, role, job in defaults:
             u = User(username=username, display_name=name, role=role,
                      job_role=job, active=1, created_at=now,
-                     factory_id=fid, factory=fname, force_reset=1)
+                     factory_id=fid, factory=fname, force_reset=1,
+                     data_scope="all" if role == "admin" else "factory")
             u.set_password(pwd)
             db.session.add(u)
         for tag in ["前端", "后端", "测试", "设计", "运维", "产品"]:

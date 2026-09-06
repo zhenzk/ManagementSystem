@@ -97,6 +97,30 @@ def test_server_error_handler():
     assert "boom-test" not in resp.get_data(as_text=True)  # 不向前端泄露细节
 
 
+def test_healthz_public_ok():
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SECRET_KEY": "t",
+    })
+    resp = app.test_client().get("/healthz")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"status": "ok"}
+
+
+def test_showcase_public_ok():
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SECRET_KEY": "t",
+    })
+    resp = app.test_client().get("/showcase")
+    text = resp.get_data(as_text=True)
+    assert resp.status_code == 200
+    assert "ReqManage" in text
+    assert "项目介绍" in text or "Showcase" in text
+
+
 # --------------------------------------------------------------------------- #
 # 3. 安全：用户输入经 SVG 渲染时必须转义（阻断 XSS）
 # --------------------------------------------------------------------------- #

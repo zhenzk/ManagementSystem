@@ -12,7 +12,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import Factory, User, Requirement, Project
+from app.models import Factory, User, Requirement, Project, ProjectMilestone, ProjectMemberRole
 from app.services import reminder_service as rms
 
 
@@ -112,20 +112,26 @@ def test_member_sees_project_requirements_cross_factory(penv):
 def test_assigned_manager_directory_and_create(penv):
     c, app, ids = penv
     _login(c, "massigned")
-    # 目录可见
     assert c.get("/projects").status_code == 200
-    # 非自己负责的项目无管理权（启停 403）
     assert c.post(f"/projects/{ids['projA_id']}/toggle").status_code == 403
-    # 创建项目 → 自动成为负责经理
-    c.post("/projects", data={"name": "新项目C"})
+    c.post("/projects", data={
+        "name": "新项目C", "code": "PRJ-C", "goal": "验证项目实体升级",
+        "status": "planning", "priority": "高", "start_date": "2026-01-10",
+        "end_date": "2026-02-10"
+    })
     with app.app_context():
         from app.models import Project, User
         p = Project.query.filter_by(name="新项目C").first()
         assert p is not None
         u = User.query.filter_by(username="massigned").first()
         assert u.id in {m.id for m in p.managers}
+        assert p.code == "PRJ-C"
+        assert p.goal == "验证项目实体升级"
+        assert p.status == "planning"
+        assert p.priority == "高"
+        assert p.start_date == "2026-01-10"
+        assert p.end_date == "2026-02-10"
         pid = p.id
-    # 自己负责的项目可管理（启停 200/302）
     assert c.post(f"/projects/{pid}/toggle").status_code in (200, 302)
 
 
@@ -152,6 +158,23 @@ def test_project_detail_content_isolation(penv):
     _login(c, "mall")
     h = c.get(f"/projects/{ids['projA_id']}").data.decode()
     assert "项目A需求" in h
+    assert "验收通过率" in h
+    assert "项目健康度" in h
+
+
+def test_project_member_roles_and_milestones_display(penv):
+    c, app, ids = penv
+    with app.app_context():
+        p = db.session.get(Project, ids["projA_id"])
+        db.session.add(ProjectMemberRole(project_id=p.id, user_id=ids["mc_id"], role_name="测试负责人"))
+        db.session.add(ProjectMilestone(project_id=p.id, name="完成测试", description="里程碑说明", target_date="2026-02-01", status="doing", owner_id=ids["mall_id"], created_at="2026-01-01 00:00:00"))
+        db.session.commit()
+    _login(c, "mall")
+    h = c.get(f"/projects/{ids['projA_id']}").data.decode()
+    assert "成员职责" in h
+    assert "测试负责人" in h
+    assert "里程碑" in h
+    assert "完成测试" in h
 
 
 # --------------------------------------------------------------------------- #
@@ -212,3 +235,19 @@ def test_archive_hides_from_boards(penv):
     # 恢复
     assert c.post(f"/req/{rid}/unarchive").status_code in (200, 302)
     assert "待归档需求" in c.get("/boards").data.decode()
+
+
+def test_project_detail_rate_handles_no_active_requirements(penv):
+    c, app, ids = penv
+    with app.app_context():
+        db.session.add(Requirement(title="仅待审需求", description="d", priority="中", category="通用",
+                                   project_id=ids["projA_id"], submitter_id=ids["ma_id"],
+                                   factory_id=ids["fa_id"], status="pending",
+                                   deadline="2099-01-01", created_at="2026-01-01 00:00:00"))
+        db.session.commit()
+    _login(c, "mall")
+    resp = c.get(f"/projects/{ids['projA_id']}")
+    assert resp.status_code == 200
+    html = resp.data.decode()
+    assert "仅待审需求" in html
+    assert "完成率" in html

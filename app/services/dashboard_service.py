@@ -4,15 +4,17 @@
 from datetime import date, timedelta
 
 from app.extensions import db
-from app.models import Requirement, Subtask, Claim, User, OpLog
+from app.models import Requirement, Subtask, Claim, User, OpLog, Project, ProjectMilestone
 from app.services import requirement_repo as rq
+from app.services.visibility import _sees_all, assigned_project_ids, member_project_ids
 from app.utils import donut_svg, hbar_svg
 
-STATUS_ORDER = ["pending", "approved", "rejected", "in_progress", "done"]
-STATUS_NAMES = {"pending": "待经理审核", "approved": "已通过·待认领",
-                "rejected": "已驳回", "in_progress": "进行中", "done": "已完成"}
-STATUS_COLORS = {"pending": "#f59e0b", "approved": "#3b82f6", "rejected": "#ef4444",
-                 "in_progress": "#8b5cf6", "done": "#10b981"}
+STATUS_ORDER = ["pending", "approved", "planned", "rejected", "in_progress", "testing", "done", "closed"]
+STATUS_NAMES = {"pending": "待经理审核", "approved": "已通过·待认领", "planned": "已排期",
+                "rejected": "已驳回", "in_progress": "进行中", "testing": "测试/验收中",
+                "done": "已完成", "closed": "已关闭"}
+STATUS_COLORS = {"pending": "#f59e0b", "approved": "#3b82f6", "planned": "#0ea5e9", "rejected": "#ef4444",
+                 "in_progress": "#8b5cf6", "testing": "#f97316", "done": "#10b981", "closed": "#64748b"}
 PRIORITY_ORDER = ["高", "中", "低"]
 PRIORITY_COLORS = {"高": "#ef4444", "中": "#3b82f6", "低": "#94a3b8"}
 
@@ -60,14 +62,14 @@ def dashboard_data(user):
     by_priority = {p: priority_counts.get(p, 0) for p in PRIORITY_ORDER}
 
     overdue = base.filter(
-        Requirement.status.notin_(["done", "rejected"]),
+        Requirement.status.notin_(["done", "closed", "rejected"]),
         Requirement.deadline.isnot(None),
         Requirement.deadline < today,
     ).order_by(Requirement.deadline).limit(6).all()
 
     total = base.count()
-    active = by_status["in_progress"] + by_status["done"]
-    done_rate = round(by_status["done"] * 100 / active, 1) if active else 0
+    active = by_status["in_progress"] + by_status["testing"] + by_status["done"] + by_status["closed"]
+    done_rate = round((by_status["done"] + by_status["closed"]) * 100 / active, 1) if active else 0
 
     # 待我处理（按角色给出最有价值的下一步动作）
     attention = []
@@ -93,6 +95,34 @@ def dashboard_data(user):
     done_this = base.filter(Requirement.completed_at >= this_mon).count()
     done_last = base.filter(Requirement.completed_at >= last_mon,
                             Requirement.completed_at < this_mon).count()
+
+    project_q = Project.query.filter(Project.active == 1)
+    milestone_q = ProjectMilestone.query.join(Project, Project.id == ProjectMilestone.project_id)
+    blocked_q = Subtask.query.join(Requirement, Requirement.id == Subtask.req_id).filter(
+        Requirement.is_deleted != 1,
+        Requirement.withdrawn != 1,
+        Requirement.archived != 1,
+    )
+    if not _sees_all(user):
+        visible_pids = assigned_project_ids(user) | member_project_ids(user)
+        if visible_pids:
+            project_q = project_q.filter(Project.id.in_(visible_pids))
+            milestone_q = milestone_q.filter(Project.id.in_(visible_pids))
+            blocked_q = blocked_q.filter(Requirement.project_id.in_(visible_pids))
+        else:
+            project_q = project_q.filter(False)
+            milestone_q = milestone_q.filter(False)
+            blocked_q = blocked_q.filter(False)
+
+    project_total = project_q.count()
+    project_active = project_q.filter(Project.status.in_(["active", "paused"])).count()
+    milestone_total = milestone_q.count()
+    milestone_done = milestone_q.filter(ProjectMilestone.status == "done").count()
+    milestone_rate = round(milestone_done * 100 / milestone_total, 1) if milestone_total else 0
+    acceptance_total = by_status["testing"] + by_status["done"] + by_status["closed"]
+    acceptance_pass = by_status["done"] + by_status["closed"]
+    acceptance_rate = round(acceptance_pass * 100 / acceptance_total, 1) if acceptance_total else 0
+    blocked_tasks = blocked_q.filter(Subtask.status == "blocked").count()
 
     # 动态流（仅加载日志涉及的用户，避免全表扫描）
     logs = OpLog.query.order_by(OpLog.id.desc()).limit(9).all()
@@ -120,6 +150,10 @@ def dashboard_data(user):
         by_status=by_status, by_priority=by_priority, overdue=overdue,
         total=total, done_rate=done_rate, attention=attention,
         new_this=new_this, new_last=new_last, done_this=done_this, done_last=done_last,
+        project_total=project_total, project_active=project_active,
+        milestone_total=milestone_total, milestone_done=milestone_done,
+        milestone_rate=milestone_rate, acceptance_rate=acceptance_rate,
+        blocked_tasks=blocked_tasks,
         activity=activity, today=today, now=date.today().strftime("%Y-%m-%d %A"),
         status_donut=status_donut, priority_bars=priority_bars, status_legend=status_legend,
     )

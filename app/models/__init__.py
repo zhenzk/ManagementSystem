@@ -12,11 +12,12 @@ from app.models.factory import Factory
 from app.models.comment import Comment
 from app.models.attachment import Attachment
 from app.models.req_template import RequisitionTemplate
-from app.models.project import Project
+from app.models.project import Project, ProjectMemberRole, ProjectMilestone
 
 __all__ = ["User", "LoginLog", "OpLog", "RoleTag", "Requirement", "Claim",
            "Subtask", "Notification", "Setting", "Factory", "Comment",
-           "Attachment", "RequisitionTemplate", "Project"]
+           "Attachment", "RequisitionTemplate", "Project", "ProjectMemberRole",
+           "ProjectMilestone"]
 
 # 需求分类（固定枚举，供表单与筛选复用）
 CATEGORIES = ["通用", "设备", "工艺", "质量", "IT系统", "安全", "物料", "其他"]

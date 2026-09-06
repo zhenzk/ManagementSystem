@@ -1,6 +1,24 @@
 # ReqManage — 数字化需求管理系统
 
-[English](README.md)
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="ReqManage banner" width="100%">
+</p>
+
+<p align="center">
+  <img alt="CI" src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-blue">
+  <img alt="Flask" src="https://img.shields.io/badge/flask-3.x-black">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="docs/DEPLOYMENT.md">部署文档</a> ·
+  <a href="docs/RELEASE_NOTES_v1.0.0.md">发布说明</a> ·
+  <a href="SECURITY.md">安全策略</a> ·
+  <a href="CONTRIBUTING.md">贡献指南</a>
+</p>
 
 基于 **Flask + SQLite/PostgreSQL + 服务端渲染** 的轻量需求全生命周期管理平台。面向内网团队（工厂、车间、中小型工程团队），用可追溯、带权限管控的流程替代零散表格、口头对接和微信群提需求——零外部服务依赖，双击即可运行。
 
@@ -38,11 +56,15 @@
 |---|---|
 | ![BI 大屏](docs/screenshots/07-bi.png) | ![移动端](docs/screenshots/08-mobile.png) |
 
+| 项目介绍页 |
+|---|
+| ![项目介绍页](docs/screenshots/09-showcase.png) |
+
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Python 3.8+ / Flask 3 / Flask-SQLAlchemy / Flask-Login |
+| 后端 | Python 3.10+ / Flask 3 / Flask-SQLAlchemy / Flask-Login |
 | 数据库 | SQLite（默认零配置）或 PostgreSQL |
 | 前端 | 服务端 Jinja2 模板 + Bootstrap 5（本地打包，无 CDN） |
 | 图表 | 纯服务端 SVG（无 JS 图表库） |
@@ -62,16 +84,22 @@ python launch.py        # 启动 http://127.0.0.1:5000 并自动打开浏览器
 
 或直接双击 `启动系统.bat`（首次运行自动安装依赖）。
 
-### 方式 B — Docker PostgreSQL（团队使用推荐）
+### 方式 B — Docker Compose（团队使用推荐）
 
 ```bash
-docker run -d --name req-manage-pg -p 5432:5432 \
-  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=req_manage \
-  -v req-manage-pg-data:/var/lib/postgresql/data postgres:16
+git clone <repo-url>
+cd manage
+docker compose up -d --build
+# 打开 http://127.0.0.1:5000
 ```
 
-然后创建 `.env`（参考 `.env.example`）：
+该命令会同时启动 Flask/Waitress 应用和 PostgreSQL 16。上传附件持久化在 `reqmanage_uploads` 卷中，PostgreSQL 数据持久化在 `reqmanage_pg_data` 卷中。
+
+生产使用前，请修改 `docker-compose.yml` 中的 `REQ_MANAGE_SECRET_KEY` 与数据库密码。
+
+### 方式 C — 外部 PostgreSQL
+
+自行启动 PostgreSQL 后，创建 `.env`（参考 `.env.example`）：
 
 ```env
 REQ_MANAGE_DB_URI=postgresql+psycopg2://postgres:postgres@localhost:5432/req_manage
@@ -105,7 +133,9 @@ REQ_MANAGE_DB_URI=sqlite:///demo.db python launch.py
 |---|---|---|
 | `REQ_MANAGE_DB_URI` | `sqlite:///data.db` | 数据库连接串（SQLite 或 PostgreSQL） |
 | `REQ_MANAGE_SECRET_KEY` | 开发默认值 | **生产环境务必设置强随机密钥** |
-| `REQ_MANAGE_CSRF` | `1` | 设为 `0` 关闭 CSRF 防护（不建议） |
+| `REQ_MANAGE_CSRF` | `1` | 设为 `0` 关闭 CSRF 防护（仅建议在可信测试/开发环境使用） |
+
+健康检查端点：`GET /healthz` 返回 `{"status":"ok"}`，Docker 健康检查也使用该端点。
 
 ## 核心流程
 

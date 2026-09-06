@@ -80,7 +80,9 @@ def test_full_approval_workflow(client):
 
     c.post(f"/subtask/{sid}/update", data={"status": "done", "progress": 100})
     c.post(f"/req/{rid}/finish")
-    assert _state(app, rid) == "done"
+    assert _state(app, rid) == "testing"
+    c.post(f"/req/{rid}/close")
+    assert _state(app, rid) == "closed"
 
 
 def test_reject_requires_reason_via_http(client):

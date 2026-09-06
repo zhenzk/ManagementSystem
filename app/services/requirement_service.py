@@ -26,7 +26,7 @@ TITLE_MAX = 200
 _DEADLINE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # 需求状态集合
-REQ_STATES = {"pending", "approved", "rejected", "in_progress", "done"}
+REQ_STATES = {"pending", "approved", "planned", "rejected", "in_progress", "testing", "done", "closed"}
 
 # 需求状态机：当前状态 -> 允许触发的动作集合
 #   pending(待经理审核) --approve--> approved(已通过·入池)
@@ -37,10 +37,13 @@ REQ_STATES = {"pending", "approved", "rejected", "in_progress", "done"}
 #   done                 (终态)
 REQ_TRANSITIONS = {
     "pending": {"approve", "reject"},
-    "approved": {"start"},
+    "approved": {"plan", "start"},
+    "planned": {"start"},
     "rejected": {"resubmit"},
-    "in_progress": {"finish"},
+    "in_progress": {"submit_test"},
+    "testing": {"reopen", "close", "accept"},
     "done": set(),
+    "closed": set(),
 }
 
 
@@ -226,11 +229,27 @@ def review(requirement, actor, decision, reason=None):
         raise RequirementError("审核操作失败，请重试", 500)
 
 
+def plan(requirement, actor):
+    require(actor.role in ROLE_MANAGER, "只有项目经理/管理员可以将需求排期", 403)
+    require(requirement.status in ("approved",), "只有已通过的需求可以排期", 400)
+    try:
+        requirement.status = "planned"
+        audit(actor, "需求排期", f"#{requirement.id}")
+        ns.notify(requirement.submitter_id,
+                  f"你的需求《{requirement.title}》已进入排期阶段",
+                  link=f"/req/{requirement.id}", action="需求排期")
+        db.session.commit()
+        return "需求已标记为已排期"
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("操作失败", 500)
+
+
 # --------------------------------------------------------------------------- #
 # 认领 / 协同
 # --------------------------------------------------------------------------- #
 def claim(requirement, actor):
-    require(requirement.status in ("approved", "in_progress"), "该需求当前不可认领", 400)
+    require(requirement.status in ("approved", "planned", "in_progress"), "该需求当前不可认领", 400)
     existing = Claim.query.filter_by(req_id=requirement.id, user_id=actor.id).first()
     require(not existing, "你已认领过该需求", 400)
     try:
@@ -275,7 +294,7 @@ def decide_claim(claim, actor, decision):
     require(is_leader_self or actor.role in ROLE_MANAGER,
             "只有主认领人或项目经理/管理员可以处理协同申请", 403)
     # 主认领记录由认领动作自动确认，不允许经协同确认流程被改（避免主认领被置为 rejected 卡死需求）
-    require(not claim.is_leader or actor.role in ROLE_MANAGER,
+    require(not claim.is_leader,
             "主认领记录不可经协同确认流程修改", 403)
     try:
         claim.confirmed_at = now_str()
@@ -310,7 +329,8 @@ def _is_leader(requirement, actor):
 
 
 def add_subtask(requirement, actor, title, assignee_id=None,
-                role_tag="", deliverable="", deadline=None):
+                role_tag="", deliverable="", deadline=None, reviewer_id=None,
+                priority="中", estimate_hours=0):
     title = (title or "").strip()
     require(title, "子任务标题不能为空", 400)
     require(_is_leader(requirement, actor) or actor.role in ROLE_MANAGER,
@@ -318,8 +338,10 @@ def add_subtask(requirement, actor, title, assignee_id=None,
     try:
         db.session.add(Subtask(
             req_id=requirement.id, title=title,
-            assignee_id=assignee_id, role_tag=role_tag or "",
-            deliverable=deliverable or "", deadline=deadline or None,
+            assignee_id=assignee_id, reviewer_id=reviewer_id or None,
+            role_tag=role_tag or "", deliverable=deliverable or "",
+            priority=priority or "中", estimate_hours=float(estimate_hours or 0), actual_hours=0,
+            blocked_reason="", deadline=deadline or None,
             status="todo", progress=0, created_at=now_str(),
         ))
         audit(actor, "新增子任务", f"req#{requirement.id} {title}")
@@ -330,8 +352,9 @@ def add_subtask(requirement, actor, title, assignee_id=None,
         raise RequirementError("创建子任务失败", 500)
 
 
-def update_subtask(subtask, actor, status, progress):
-    require(status in ("todo", "doing", "done"), "非法的任务状态", 400)
+def update_subtask(subtask, actor, status, progress, reviewer_id=None,
+                   blocked_reason="", estimate_hours=0, actual_hours=0, priority="中"):
+    require(status in ("todo", "doing", "blocked", "testing", "done"), "非法的任务状态", 400)
     allowed = (subtask.assignee_id == actor.id
                or _is_leader(subtask.requirement, actor)
                or actor.role in ROLE_MANAGER)
@@ -340,8 +363,17 @@ def update_subtask(subtask, actor, status, progress):
         progress = max(0, min(100, int(progress or 0)))
         if status == "done":
             progress = 100
+        if status == "blocked":
+            require((blocked_reason or "").strip(), "阻塞状态必须填写阻塞原因", 400)
+        if status == "testing":
+            require(str(reviewer_id).isdigit(), "测试中状态需要指定验收人", 400)
         subtask.status = status
         subtask.progress = progress
+        subtask.reviewer_id = int(reviewer_id) if str(reviewer_id).isdigit() else None
+        subtask.blocked_reason = (blocked_reason or "").strip()
+        subtask.estimate_hours = max(0, float(estimate_hours or 0))
+        subtask.actual_hours = max(0, float(actual_hours or 0))
+        subtask.priority = priority or "中"
         subtask.done_at = now_str() if status == "done" else None
         audit(actor, "更新子任务进度", f"subtask#{subtask.id} {status} {progress}%")
         if status == "done":
@@ -360,31 +392,106 @@ def update_subtask(subtask, actor, status, progress):
         raise RequirementError("更新失败", 500)
 
 
+def _is_acceptance_authorized(requirement, actor):
+    """验收/关闭权限：提交人或经理/管理员。
+
+    主认领人负责交付，不默认具备自验收权限；避免“自己提交、自己验收”导致闭环失真。
+    """
+    return bool(requirement.submitter_id == actor.id or actor.role in ROLE_MANAGER)
+
+
 # --------------------------------------------------------------------------- #
-# 标记完成（可靠校验：进行中 + 无未完成子任务）
+# 提交测试 / 关闭（可靠校验：进行中 + 无未完成子任务）
 # --------------------------------------------------------------------------- #
 def finish(requirement, actor):
     require(_is_leader(requirement, actor) or actor.role in ROLE_MANAGER,
-            "只有主认领人或项目经理/管理员可以标记完成", 403)
-    require(requirement.status == "in_progress", "只有进行中的需求可以标记完成", 400)
+            "只有主认领人或项目经理/管理员可以提交测试", 403)
+    require(requirement.status == "in_progress", "只有进行中的需求可以提交测试", 400)
     open_count = Subtask.query.filter_by(req_id=requirement.id).filter(
         Subtask.status != "done"
     ).count()
-    require(open_count == 0, f"还有 {open_count} 个子任务未完成，无法标记需求完成", 400)
+    require(open_count == 0, f"还有 {open_count} 个子任务未完成，无法进入测试/验收", 400)
     try:
-        requirement.status = "done"
-        requirement.completed_at = now_str()
-        audit(actor, "需求标记完成", f"#{requirement.id}")
+        requirement.status = "testing"
+        requirement.testing_at = now_str()
+        audit(actor, "需求提交测试", f"#{requirement.id}")
         ns.notify(requirement.submitter_id,
-                  f"你的需求《{requirement.title}》已标记完成",
-                  link=f"/req/{requirement.id}", action="需求完成")
-        # 仅通知该需求相关的审批人（项目负责经理 + 审核所有项目的经理 + 管理员），
-        # 不再广播给“仅审核指派项目”且看不到该需求的经理，避免信息越权。
+                  f"你的需求《{requirement.title}》已进入测试/验收阶段",
+                  link=f"/req/{requirement.id}", action="需求测试")
         ns.notify_project_approvers(requirement,
-                           f"需求《{requirement.title}》已由 {actor.display_name} 标记完成",
-                           link=f"/req/{requirement.id}", action="需求完成", exclude_user_id=actor.id)
+                           f"需求《{requirement.title}》已由 {actor.display_name} 提交测试/验收",
+                           link=f"/req/{requirement.id}", action="需求测试", exclude_user_id=actor.id)
         db.session.commit()
-        return "需求已标记完成"
+        return "需求已进入测试/验收阶段"
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("操作失败", 500)
+
+
+def accept(requirement, actor, note=""):
+    require(_is_acceptance_authorized(requirement, actor),
+            "只有提交人或项目经理/管理员可以确认验收通过", 403)
+    require(requirement.status == "testing", "只有测试/验收中的需求可以确认通过", 400)
+    try:
+        requirement.accepted_by = actor.id
+        requirement.accepted_at = now_str()
+        requirement.acceptance_note = (note or "").strip() or "验收通过"
+        requirement.status = "done"
+        requirement.completed_at = requirement.completed_at or now_str()
+        audit(actor, "需求验收通过", f"#{requirement.id}")
+        ns.notify(requirement.submitter_id,
+                  f"你的需求《{requirement.title}》已验收通过",
+                  link=f"/req/{requirement.id}", action="需求验收")
+        db.session.commit()
+        return "需求已验收通过"
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("操作失败", 500)
+
+
+def reopen(requirement, actor, note=""):
+    require(_is_acceptance_authorized(requirement, actor),
+            "只有提交人或项目经理/管理员可以打回执行", 403)
+    require(requirement.status == "testing", "只有测试/验收中的需求可以打回执行", 400)
+    note = (note or "").strip()
+    require(note, "打回执行必须填写原因", 400)
+    try:
+        requirement.acceptance_note = note
+        requirement.status = "in_progress"
+        audit(actor, "需求验收打回", f"#{requirement.id} {note}")
+        ns.notify(requirement.submitter_id,
+                  f"你的需求《{requirement.title}》验收未通过：{note}",
+                  link=f"/req/{requirement.id}", action="需求打回")
+        db.session.commit()
+        return "需求已打回执行"
+    except RequirementError:
+        db.session.rollback()
+        raise
+    except Exception:
+        db.session.rollback()
+        raise RequirementError("操作失败", 500)
+
+
+def close(requirement, actor, close_note="", retrospective=""):
+    require(_is_acceptance_authorized(requirement, actor),
+            "只有提交人或项目经理/管理员可以关闭需求", 403)
+    require(requirement.status in ("testing", "done"), "只有测试/验收中或已验收通过的需求可以关闭", 400)
+    try:
+        if requirement.status == "testing":
+            requirement.accepted_by = actor.id
+            requirement.accepted_at = now_str()
+            requirement.acceptance_note = requirement.acceptance_note or "关闭时默认视为验收通过"
+            requirement.completed_at = requirement.completed_at or now_str()
+        requirement.status = "closed"
+        requirement.closed_at = now_str()
+        requirement.close_note = (close_note or "").strip()
+        requirement.retrospective = (retrospective or "").strip()
+        audit(actor, "需求关闭", f"#{requirement.id}")
+        ns.notify(requirement.submitter_id,
+                  f"你的需求《{requirement.title}》已关闭",
+                  link=f"/req/{requirement.id}", action="需求关闭")
+        db.session.commit()
+        return "需求已关闭"
     except Exception:
         db.session.rollback()
         raise RequirementError("操作失败", 500)

@@ -65,44 +65,40 @@
 
 <!-- KPI -->
 <div class="row g-3 mb-4">
-  <div class="col-6 col-xl-3">
+  <div class="col-6 col-xl-2">
     <div class="kpi">
       <div class="kpi-icon"><i class="bi bi-stack"></i></div>
-      <div class="kpi-body">
-        <div class="kpi-num">{{ total }}</div>
-        <div class="kpi-label">需求总数</div>
-        {{ trend(new_this, new_last) }}
-      </div>
+      <div class="kpi-body"><div class="kpi-num">{{ total }}</div><div class="kpi-label">需求总数</div>{{ trend(new_this, new_last) }}</div>
     </div>
   </div>
-  <div class="col-6 col-xl-3">
+  <div class="col-6 col-xl-2">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-folder2-open"></i></div>
+      <div class="kpi-body"><div class="kpi-num">{{ project_total }}</div><div class="kpi-label">项目总数</div><span class="kpi-trend flat"><i class="bi bi-kanban"></i> 活跃 {{ project_active }}</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
     <div class="kpi">
       <div class="kpi-icon"><i class="bi bi-arrow-repeat"></i></div>
-      <div class="kpi-body">
-        <div class="kpi-num">{{ by_status.in_progress }}</div>
-        <div class="kpi-label">进行中</div>
-        <span class="kpi-trend flat"><i class="bi bi-activity"></i> 推进中</span>
-      </div>
+      <div class="kpi-body"><div class="kpi-num">{{ by_status.in_progress + by_status.testing }}</div><div class="kpi-label">执行 / 测试中</div><span class="kpi-trend flat"><i class="bi bi-activity"></i> 持续推进</span></div>
     </div>
   </div>
-  <div class="col-6 col-xl-3">
+  <div class="col-6 col-xl-2">
     <div class="kpi">
       <div class="kpi-icon"><i class="bi bi-check2-all"></i></div>
-      <div class="kpi-body">
-        <div class="kpi-num">{{ by_status.done }}</div>
-        <div class="kpi-label">已完成</div>
-        {{ trend(done_this, done_last) }}
-      </div>
+      <div class="kpi-body"><div class="kpi-num">{{ by_status.done + by_status.closed }}</div><div class="kpi-label">完成 / 关闭</div>{{ trend(done_this, done_last) }}</div>
     </div>
   </div>
-  <div class="col-6 col-xl-3">
+  <div class="col-6 col-xl-2">
+    <div class="kpi">
+      <div class="kpi-icon"><i class="bi bi-signpost-split"></i></div>
+      <div class="kpi-body"><div class="kpi-num">{{ milestone_rate }}%</div><div class="kpi-label">里程碑完成率</div><span class="kpi-trend flat"><i class="bi bi-flag"></i> {{ milestone_done }}/{{ milestone_total }}</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-2">
     <div class="kpi">
       <div class="kpi-icon"><i class="bi bi-exclamation-triangle"></i></div>
-      <div class="kpi-body">
-        <div class="kpi-num">{{ overdue|length }}</div>
-        <div class="kpi-label">已逾期</div>
-        <span class="kpi-trend {% if overdue %}down{% else %}flat{% endif %}"><i class="bi bi-clock-history"></i> 需关注</span>
-      </div>
+      <div class="kpi-body"><div class="kpi-num">{{ blocked_tasks + overdue|length }}</div><div class="kpi-label">风险项</div><span class="kpi-trend {% if blocked_tasks + overdue|length %}down{% else %}flat{% endif %}"><i class="bi bi-shield-exclamation"></i> 需关注</span></div>
     </div>
   </div>
 </div>

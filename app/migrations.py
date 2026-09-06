@@ -6,7 +6,7 @@
 2. 在 _ensure_columns 中补充新表的 ALTER（新表由 create_all 建，只需补旧表的列）。
 迁移记录存于 schema_migrations 表，可安全重放、不会重复执行。
 
-当前版本 v6
+当前版本 v12
 - v1 多工厂：users(factory_id/can_see_all)、requirements(factory_id)、播种默认工厂
 - v2 协作+可靠性：
   * 新表 comments / attachments（由 create_all 自动建）
@@ -25,15 +25,32 @@
   * projects.manager_id（单列）改为 project_managers 关联表（多对多），旧 manager_id 写入关联表后删除；
   * 审核/可见逻辑统一为：all 经理审+看全部，assigned 经理仅限被指派项目。
 - v6 项目级成员权限 + 需求归档：
-  * 新表 project_members（成员归属项目，由 create_all 自动建）；
+  * 新表 project_members（成员归属项目，由 create_all 自动建）;
   * requirements(archived)  // 1=已归档（冷数据，默认不出现在看板/报表）。
+- v7 用户组织/权限补强：
+  * users(dept_name, title, manager_user_id, employment_status, data_scope)
+  * 用 data_scope 统一表达数据可见范围（兼容旧 can_see_all / 角色逻辑）。
+- v8 项目实体升级：
+  * projects(code, goal, owner_id, status, priority, start_date, end_date)
+- v9 需求状态机首版扩展：
+  * requirements(testing_at, closed_at)
+  * 状态扩展为 planned / testing / closed（兼容旧流程）。
+- v10 子任务执行层增强：
+  * subtasks(reviewer_id, priority, blocked_reason, estimate_hours, actual_hours)
+  * 状态扩展为 blocked / testing / done。
+- v11 验收关闭闭环首版：
+  * requirements(accepted_by, accepted_at, acceptance_note, close_note, retrospective)
+  * testing 状态支持验收打回或关闭时记录说明。
+- v12 项目成员角色与里程碑首版：
+  * projects(phase)
+  * 新表 project_member_roles、project_milestones。
 """
 from sqlalchemy import inspect as sa_inspect, text
 
 from app.extensions import db
 from app.utils import now_str
 
-CURRENT_VERSION = 6
+CURRENT_VERSION = 12
 
 
 def _ensure_columns():
@@ -50,6 +67,11 @@ def _ensure_columns():
         "failed_attempts": "INTEGER DEFAULT 0",
         "locked_until": "VARCHAR(32)",
         "manager_scope": "VARCHAR(16) DEFAULT 'all'",
+        "dept_name": "VARCHAR(64) DEFAULT ''",
+        "title": "VARCHAR(64) DEFAULT ''",
+        "manager_user_id": "INTEGER",
+        "employment_status": "VARCHAR(16) DEFAULT 'active'",
+        "data_scope": "VARCHAR(16) DEFAULT 'factory'",
     }
     for col, ddl in user_cols.items():
         if col not in ucols:
@@ -60,11 +82,49 @@ def _ensure_columns():
     rcols = {c["name"] for c in insp.get_columns("requirements")}
     req_cols = {
         "archived": "INTEGER DEFAULT 0",
+        "testing_at": "VARCHAR(32)",
+        "closed_at": "VARCHAR(32)",
+        "accepted_by": "INTEGER",
+        "accepted_at": "VARCHAR(32)",
+        "acceptance_note": "TEXT",
+        "close_note": "TEXT",
+        "retrospective": "TEXT",
     }
     for col, ddl in req_cols.items():
         if col not in rcols:
             with db.engine.begin() as conn:
                 conn.execute(text(f"ALTER TABLE requirements ADD COLUMN {col} {ddl}"))
+
+    # projects 补齐列
+    pcols = {c["name"] for c in insp.get_columns("projects")}
+    proj_cols = {
+        "code": "VARCHAR(32)",
+        "goal": "TEXT DEFAULT ''",
+        "owner_id": "INTEGER",
+        "phase": "VARCHAR(16) DEFAULT 'planning'",
+        "status": "VARCHAR(16) DEFAULT 'planning'",
+        "priority": "VARCHAR(8) DEFAULT '中'",
+        "start_date": "VARCHAR(32)",
+        "end_date": "VARCHAR(32)",
+    }
+    for col, ddl in proj_cols.items():
+        if col not in pcols:
+            with db.engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE projects ADD COLUMN {col} {ddl}"))
+
+    # subtasks 补齐列
+    scols = {c["name"] for c in insp.get_columns("subtasks")}
+    sub_cols = {
+        "reviewer_id": "INTEGER",
+        "priority": "VARCHAR(8) DEFAULT '中'",
+        "blocked_reason": "TEXT DEFAULT ''",
+        "estimate_hours": "FLOAT DEFAULT 0",
+        "actual_hours": "FLOAT DEFAULT 0",
+    }
+    for col, ddl in sub_cols.items():
+        if col not in scols:
+            with db.engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE subtasks ADD COLUMN {col} {ddl}"))
 
 
 def _migrate_v5_data():
@@ -104,12 +164,35 @@ def _seed_factories_and_link():
         u.factory_id = f.id
         if not u.factory:
             u.factory = f.name
+        if not getattr(u, "employment_status", None):
+            u.employment_status = "active" if getattr(u, "active", 1) else "inactive"
+        if getattr(u, "job_role", None) and not getattr(u, "title", None):
+            u.title = u.job_role
+    for u in User.query.all():
+        # 兼容旧权限：管理员/看全部->all，经理默认本工厂；否则保留已配置 data_scope。
+        if u.role == "admin" or getattr(u, "can_see_all", 0):
+            u.data_scope = "all"
+        elif not getattr(u, "data_scope", None):
+            u.data_scope = "factory"
     db.session.commit()
 
     default_fid = Factory.query.first().id
     for r in Requirement.query.filter(Requirement.factory_id.is_(None)).all():
         sub = db.session.get(User, r.submitter_id)
         r.factory_id = sub.factory_id if sub and sub.factory_id else default_fid
+    db.session.commit()
+
+    # 项目实体兼容：旧数据补 status/priority/owner
+    from app.models import Project
+    for p in Project.query.all():
+        if not getattr(p, 'status', None):
+            p.status = 'active' if getattr(p, 'active', 1) else 'paused'
+        if not getattr(p, 'phase', None):
+            p.phase = 'build' if getattr(p, 'active', 1) else 'planning'
+        if not getattr(p, 'priority', None):
+            p.priority = '中'
+        if not getattr(p, 'owner_id', None) and p.managers:
+            p.owner_id = p.managers[0].id
     db.session.commit()
 
 

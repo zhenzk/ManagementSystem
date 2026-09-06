@@ -16,6 +16,11 @@ class User(UserMixin, db.Model):
     role = db.Column(db.String(16), nullable=False, default="member")  # member/manager/admin
     job_role = db.Column(db.String(64), default="")
     employee_id = db.Column(db.String(32), unique=True)        # 工号（自注册时作为登录用户名）
+    dept_name = db.Column(db.String(64), default="")          # 部门
+    title = db.Column(db.String(64), default="")              # 岗位名称（组织语义，弱化旧 job_role）
+    manager_user_id = db.Column(db.Integer, db.ForeignKey("users.id"))  # 直属上级
+    employment_status = db.Column(db.String(16), default="active")      # active/inactive/offboarded
+    data_scope = db.Column(db.String(16), default="factory")            # self/project/factory/all
     factory = db.Column(db.String(64), default="")             # 工厂
     source = db.Column(db.String(16), default="seed")          # seed/admin/self
     factory_id = db.Column(db.Integer)                         # 所属工厂（FK 语义，不强制 DB 级约束以简化迁移）
@@ -46,6 +51,16 @@ class User(UserMixin, db.Model):
         manager_scope 未设置(None)按 'all' 兼容历史数据。"""
         return self.role == "admin" or (self.role == "manager"
                                         and (self.manager_scope or "all") == "all")
+
+    @property
+    def data_scope_name(self):
+        mapping = {
+            "self": "仅本人",
+            "project": "本项目",
+            "factory": "本工厂",
+            "all": "全部数据",
+        }
+        return mapping.get(self.data_scope or "factory", self.data_scope or "factory")
 
     def set_password(self, raw):
         self.password_hash = generate_password_hash(raw)

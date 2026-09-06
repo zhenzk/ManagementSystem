@@ -54,9 +54,9 @@ def test_admin_can_view_users_page(env):
     _login(c, "adm")
     r = c.get("/users")
     assert r.status_code == 200
-    # 页面应含用户表格与角色标签区（确保 RoleTag 等导入无误）
-    assert "全部用户" in r.get_data(as_text=True)
-    assert "角色标签" in r.get_data(as_text=True)
+    txt = r.get_data(as_text=True)
+    assert "账号管理" in txt
+    assert "角色标签" in txt
 
 
 def test_admin_change_role(env):
@@ -90,8 +90,34 @@ def test_manager_cannot_change_role(env):
     with app.app_context():
         mb = User.query.filter_by(username="mb").first()
         mb_id = mb.id
-    # 改角色仅管理员可操作
     assert c.post(f"/users/{mb_id}/role", data={"role": "manager"}).status_code == 403
+
+
+def test_admin_can_view_org_page(env):
+    c, app = env
+    _login(c, "adm")
+    r = c.get("/users/org")
+    assert r.status_code == 200
+    txt = r.get_data(as_text=True)
+    assert "组织与权限" in txt
+    assert "数据范围" in txt
+
+
+def test_update_user_rejects_self_manager(env):
+    c, app = env
+    _login(c, "adm")
+    with app.app_context():
+        mb = User.query.filter_by(username="mb").first()
+        mb_id = mb.id
+    r = c.post(f"/users/{mb_id}/edit", data={
+        "display_name": "成员B", "job_role": "前端", "dept_name": "研发",
+        "title": "开发", "manager_user_id": str(mb_id), "factory_id": "",
+        "employment_status": "active", "data_scope": "factory",
+    })
+    assert r.status_code == 302
+    with app.app_context():
+        u = db.session.get(User, mb_id)
+        assert u.manager_user_id is None
 
 
 def test_admin_edit_user(env):
@@ -99,15 +125,26 @@ def test_admin_edit_user(env):
     _login(c, "adm")
     with app.app_context():
         mb = User.query.filter_by(username="mb").first()
-        mb_id = mb.id
-    # GET 编辑页
+        mgr = User.query.filter_by(username="mgr").first()
+        fb = Factory.query.filter_by(code="FB").first()
+        mb_id, mgr_id, fb_id = mb.id, mgr.id, fb.id
     assert c.get(f"/users/{mb_id}/edit").status_code == 200
-    r = c.post(f"/users/{mb_id}/edit", data={"display_name": "新名字", "job_role": "前端"})
+    r = c.post(f"/users/{mb_id}/edit", data={
+        "display_name": "新名字", "job_role": "前端", "dept_name": "数字化中心",
+        "title": "开发工程师", "manager_user_id": str(mgr_id), "factory_id": str(fb_id),
+        "employment_status": "active", "data_scope": "project",
+    })
     assert r.status_code == 302
     with app.app_context():
         u = db.session.get(User, mb_id)
         assert u.display_name == "新名字"
         assert u.job_role == "前端"
+        assert u.dept_name == "数字化中心"
+        assert u.title == "开发工程师"
+        assert u.manager_user_id == mgr_id
+        assert u.factory_id == fb_id
+        assert u.factory == "FB"
+        assert u.data_scope == "project"
 
 
 def test_admin_delete_role_tag(env):
