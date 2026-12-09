@@ -1,0 +1,46 @@
+name: Release Windows exe
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build exe with PyInstaller
+        run: pyinstaller "需求管理系统.spec"
+
+      - name: Verify exe exists
+        shell: pwsh
+        run: |
+          Get-ChildItem dist | Select-Object Name, Length
+          if (-not (Test-Path "dist/需求管理系统.exe")) { throw "exe not found" }
+
+      - name: Create GitHub Release with exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ReqManage ${{ github.ref_name }}
+          body_path: docs/RELEASE_NOTES_v1.0.0.md
+          files: dist/需求管理系统.exe
+          draft: false
+          prerelease: false
