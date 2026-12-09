@@ -6,6 +6,9 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows-exe:
     runs-on: windows-latest
@@ -35,7 +38,15 @@ jobs:
           Get-ChildItem dist | Select-Object Name, Length
           if (-not (Test-Path "dist/需求管理系统.exe")) { throw "exe not found" }
 
+      - name: Upload exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/需求管理系统.exe
+          if-no-files-found: error
+
       - name: Create GitHub Release with exe
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
