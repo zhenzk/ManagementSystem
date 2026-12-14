@@ -51,7 +51,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: ReqManage ${{ github.ref_name }}
-          body_path: docs/RELEASE_NOTES_v1.0.0.md
+          body_path: docs/RELEASE_NOTES_${{ github.ref_name }}.md
           files: dist/需求管理系统.exe
           draft: false
           prerelease: false
