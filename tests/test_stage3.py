@@ -91,8 +91,21 @@ def test_webhook_disabled_is_noop(env):
         assert wh.deliver("测试消息") is False
 
 
-def test_webhook_settings_ui_reserved(env):
+def _fake_public_dns(host, *args, **kwargs):
+    # hermetic：不依赖真实 DNS（沙箱/内网 DNS 可能把 example.com
+    # 解析到 198.18/15 等非全球地址，被 SSRF 防护正确拦截）。
+    import socket
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+
+def test_webhook_settings_ui_reserved(env, monkeypatch):
     c, app = env
+    monkeypatch.setattr(wh.socket, "getaddrinfo", _fake_public_dns)
+
+    def _boom(*args, **kwargs):
+        raise OSError("network disabled in tests")
+
+    monkeypatch.setattr(wh.urllib.request, "urlopen", _boom)
     _login(c, "adm")
     html = c.get("/settings").get_data(as_text=True)
     assert "消息推送（预留接口）" in html
@@ -108,6 +121,40 @@ def test_webhook_settings_ui_reserved(env):
         # 向无效地址投递应安全返回 False
         assert wh.deliver("测试") is False
     _logout(c)
+
+
+def test_webhook_ssrf_rejects_non_public_targets():
+    # 字面量 IP 不走 DNS：私网/环回/云元数据/CGNAT/文档段与非 http 协议一律拒绝
+    for url in (
+        "http://127.0.0.1/hook",
+        "http://10.0.0.5/hook",
+        "http://192.168.1.10/hook",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/hook",
+        "http://198.18.0.1/hook",
+        "http://[::1]/hook",
+        "file:///etc/passwd",
+        "gopher://example.com/",
+        "https://",
+        "",
+    ):
+        assert wh._is_safe_url(url) is False, url
+
+
+def test_webhook_ssrf_rejects_mixed_dns_answers(monkeypatch):
+    # 域名同时解析到公网+私网（DNS rebinding 形态）必须整体拒绝
+    import socket
+
+    def _mixed(host, *args, **kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.10", 0)),
+        ]
+
+    monkeypatch.setattr(wh.socket, "getaddrinfo", _mixed)
+    assert wh._is_safe_url("https://hooks.example.com/x") is False
+    monkeypatch.setattr(wh.socket, "getaddrinfo", _fake_public_dns)
+    assert wh._is_safe_url("https://hooks.example.com/x") is True
 
 
 def test_urge_wires_reserved_webhook_safely(env):

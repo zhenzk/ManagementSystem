@@ -89,8 +89,11 @@ def _is_safe_url(url):
         if not addrs:
             return False
         for ip in addrs:
-            if (ip.is_private or ip.is_loopback or ip.is_link_local
-                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            # is_global 一并覆盖 CGNAT(100.64/10)、文档/基准测试等
+            # is_private 不报的非全球可达段；企微/钉钉均为全球地址。
+            if (not ip.is_global or ip.is_private or ip.is_loopback
+                    or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified):
                 return False
         return True
     except Exception:
