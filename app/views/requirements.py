@@ -520,7 +520,7 @@ def upload_attachment(rid):
 @bp.route("/attachment/<int:aid>/download")
 @login_required
 def download_attachment(aid):
-    att = Attachment.query.get_or_404(aid)
+    att = db.get_or_404(Attachment, aid)
     rq.get_visible_or_404(att.req_id, current_user)
     path = os.path.join(atts.UPLOAD_DIR, att.saved_name)
     if not os.path.exists(path):
@@ -531,7 +531,7 @@ def download_attachment(aid):
 @bp.route("/attachment/<int:aid>/delete", methods=["POST"])
 @login_required
 def delete_attachment(aid):
-    att = Attachment.query.get_or_404(aid)
+    att = db.get_or_404(Attachment, aid)
     rid = att.req_id
     rq.get_visible_or_404(rid, current_user)
     try:

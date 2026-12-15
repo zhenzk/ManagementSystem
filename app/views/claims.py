@@ -5,6 +5,7 @@ from flask_login import login_required, current_user
 from app.services import requirement_service as rs
 from app.services import requirement_repo as rq
 from app.models import Claim, Requirement
+from app.extensions import db
 
 bp = Blueprint("claims", __name__, url_prefix="")
 
@@ -23,7 +24,7 @@ def claim(rid):
 @bp.route("/claim/<int:cid>/decide", methods=["POST"])
 @login_required
 def decide(cid):
-    c = Claim.query.get_or_404(cid)
+    c = db.get_or_404(Claim, cid)
     rq.get_visible_or_404(c.req_id, current_user)
     try:
         flash(rs.decide_claim(c, current_user, request.form.get("action")))

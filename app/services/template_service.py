@@ -22,7 +22,7 @@ def list_templates():
 
 
 def get_template(tid):
-    return RequisitionTemplate.query.get_or_404(tid)
+    return db.get_or_404(RequisitionTemplate, tid)
 
 
 def create_template(actor, fields):
@@ -54,7 +54,7 @@ def create_template(actor, fields):
 
 
 def update_template(tid, actor, fields):
-    t = RequisitionTemplate.query.get_or_404(tid)
+    t = db.get_or_404(RequisitionTemplate, tid)
     name = (fields.get("name") or "").strip()
     if not name:
         raise TemplateError("模板名称不能为空")
@@ -77,7 +77,7 @@ def update_template(tid, actor, fields):
 
 
 def delete_template(tid, actor):
-    t = RequisitionTemplate.query.get_or_404(tid)
+    t = db.get_or_404(RequisitionTemplate, tid)
     db.session.delete(t)
     db.session.commit()
     return t

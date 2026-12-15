@@ -5,6 +5,7 @@ from flask_login import login_required, current_user
 from app.services import requirement_service as rs
 from app.services import requirement_repo as rq
 from app.models import Subtask, Requirement
+from app.extensions import db
 
 bp = Blueprint("tasks", __name__, url_prefix="")
 
@@ -31,7 +32,7 @@ def new(rid):
 @bp.route("/subtask/<int:sid>/update", methods=["POST"])
 @login_required
 def update(sid):
-    s = Subtask.query.get_or_404(sid)
+    s = db.get_or_404(Subtask, sid)
     rq.get_visible_or_404(s.req_id, current_user)
     try:
         flash(rs.update_subtask(

@@ -217,7 +217,7 @@ def projects():
 @bp.route("/projects/<int:pid>", methods=["GET"])
 @login_required
 def project_detail(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     # 成员仅能看自己归属的项目；经理/管理员恒可见目录并进入
     if current_user.role not in ("admin", "manager") and p not in current_user.member_projects:
         abort(403)
@@ -295,7 +295,7 @@ def project_detail(pid):
 @bp.route("/projects/<int:pid>/managers", methods=["POST"])
 @login_required
 def project_set_managers(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     if not can_manage_project(current_user, p):
         abort(403)
     p.managers = []
@@ -319,7 +319,7 @@ def project_set_managers(pid):
 @bp.route("/projects/<int:pid>/members", methods=["POST"])
 @login_required
 def project_set_members(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     if not can_manage_project(current_user, p):
         abort(403)
     p.members = []
@@ -343,7 +343,7 @@ def project_set_members(pid):
 @bp.route("/projects/<int:pid>/member_roles", methods=["POST"])
 @login_required
 def project_set_member_roles(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     if not can_manage_project(current_user, p):
         abort(403)
     uid = request.form.get("user_id")
@@ -365,7 +365,7 @@ def project_set_member_roles(pid):
 @bp.route("/projects/<int:pid>/milestones", methods=["POST"])
 @login_required
 def project_add_milestone(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     if not can_manage_project(current_user, p):
         abort(403)
     name = (request.form.get("name") or "").strip()
@@ -390,7 +390,7 @@ def project_add_milestone(pid):
 @bp.route("/projects/<int:pid>/toggle", methods=["POST"])
 @login_required
 def project_toggle(pid):
-    p = Project.query.get_or_404(pid)
+    p = db.get_or_404(Project, pid)
     if not can_manage_project(current_user, p):
         abort(403)
     p.active = 1 - p.active
@@ -499,7 +499,7 @@ def change_role_route(uid):
 @login_required
 @role_required("admin")
 def edit_user(uid):
-    user = User.query.get_or_404(uid)
+    user = db.get_or_404(User, uid)
     if request.method == "POST":
         try:
             user_service.update_user(
