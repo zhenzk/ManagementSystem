@@ -1,13 +1,30 @@
 name: Release Windows exe
 
+# Two ways in:
+# 1. Push a v* tag (manual release, as before).
+# 2. Push docs/RELEASE_NOTES_vX.Y.Z.md to main (daily-ops release):
+#    the workflow derives the version from the newest notes file,
+#    and if that tag does not exist yet, builds the exe and creates
+#    the tag + Release itself. No manual tag step needed.
+#    Convention: the notes file lands only when the version is ready
+#    to release, in the same push as the version bump.
+
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
+    paths:
+      - "docs/RELEASE_NOTES_v*.md"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
 
 jobs:
   build-windows-exe:
@@ -16,29 +33,56 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="$GITHUB_REF_NAME"
+            proceed=true
+          else
+            latest=$(ls docs/RELEASE_NOTES_v*.md | sed -E 's|.*/RELEASE_NOTES_(v[0-9]+\.[0-9]+\.[0-9]+)\.md|\1|' | sort -V | tail -n 1)
+            version="$latest"
+            if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+              echo "Tag $version already exists, nothing to release."
+              proceed=false
+            else
+              proceed=true
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python 3.12
+        if: steps.ver.outputs.proceed == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install dependencies
+        if: steps.ver.outputs.proceed == 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
 
       - name: Build exe with PyInstaller
+        if: steps.ver.outputs.proceed == 'true'
         run: pyinstaller "需求管理系统.spec"
 
       - name: Verify exe exists
+        if: steps.ver.outputs.proceed == 'true'
         shell: pwsh
         run: |
           Get-ChildItem dist | Select-Object Name, Length
           if (-not (Test-Path "dist/需求管理系统.exe")) { throw "exe not found" }
 
       - name: Upload exe artifact
+        if: steps.ver.outputs.proceed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
@@ -46,12 +90,12 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release with exe
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.ver.outputs.proceed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ReqManage ${{ github.ref_name }}
-          body_path: docs/RELEASE_NOTES_${{ github.ref_name }}.md
+          tag_name: ${{ steps.ver.outputs.version }}
+          name: ReqManage ${{ steps.ver.outputs.version }}
+          body_path: docs/RELEASE_NOTES_${{ steps.ver.outputs.version }}.md
           files: dist/需求管理系统.exe
           draft: false
           prerelease: false
