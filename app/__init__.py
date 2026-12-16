@@ -49,6 +49,19 @@ def create_app(config=None):
     from app import csrf
     app.before_request(csrf.protect)
 
+    # 安全响应头基线：防 MIME 嗅探、点击劫持与 Referer 泄漏，关掉用不到的
+    # 浏览器能力。用 setdefault，视图/反代已显式设置的头不覆盖。不加 CSP：
+    # 模板含内联脚本/样式，未逐页梳理前强加会打挂页面；不加 HSTS：内网
+    # HTTP 部署常见，强加会让 http 访问被浏览器升级后连不上。
+    @app.after_request
+    def _security_headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        resp.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return resp
+
     from app.views import auth, requirements, claims, tasks, reports, admin, notifications, pages
     app.register_blueprint(auth.bp)
     app.register_blueprint(requirements.bp)
