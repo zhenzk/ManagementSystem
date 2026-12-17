@@ -22,6 +22,7 @@ nul
 
 # 环境配置（含密钥，切勿提交）
 .env
+.secret_key
 
 # 打包产物
 build/

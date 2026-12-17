@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """应用配置。密钥与数据库均可通过环境变量覆盖，便于不同环境部署。"""
 import os
+import secrets
 import sys
 
 # 读取环境变量前加载 .env（若存在），便于本地/容器内注入配置（如 REQ_MANAGE_DB_URI）
@@ -20,9 +21,37 @@ else:
 DEFAULT_DB_PATH = os.path.join(PROJECT_DIR, "data.db")
 
 
+def resolve_secret_key(env_value=None, key_path=None):
+    """解析会话签名密钥，绝不回退到公开的硬编码默认值。
+
+    优先级：环境变量 REQ_MANAGE_SECRET_KEY > 本地持久化文件
+    （默认 <项目目录>/.secret_key，首次启动生成 32 字节随机值并以
+    0600 权限落盘，重启后复用，已登录会话不失效）> 临时随机值
+    （文件不可写时，重启后会话失效，但不会用任何人都能查到的
+    默认密钥签发会话）。多实例部署请用环境变量统一注入。
+    """
+    if env_value:
+        return env_value
+    key_path = key_path or os.path.join(PROJECT_DIR, ".secret_key")
+    try:
+        with open(key_path, "r", encoding="utf-8") as f:
+            existing = f.read().strip()
+        if len(existing) >= 32:
+            return existing
+    except OSError:
+        pass
+    generated = secrets.token_hex(32)
+    try:
+        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(generated)
+    except OSError:
+        pass  # 目录只读：用临时随机值，安全性优先于会话持久
+    return generated
+
+
 class Config:
-    # 生产环境务必通过环境变量注入强随机密钥
-    SECRET_KEY = os.environ.get("REQ_MANAGE_SECRET_KEY", "dev-secret-please-change-7b3f2a")
+    SECRET_KEY = resolve_secret_key(os.environ.get("REQ_MANAGE_SECRET_KEY"))
     SQLALCHEMY_DATABASE_URI = os.environ.get(
         "REQ_MANAGE_DB_URI", f"sqlite:///{DEFAULT_DB_PATH}"
     )

@@ -133,7 +133,7 @@ REQ_MANAGE_DB_URI=sqlite:///demo.db python launch.py
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `REQ_MANAGE_DB_URI` | `sqlite:///data.db` | 数据库连接串（SQLite 或 PostgreSQL） |
-| `REQ_MANAGE_SECRET_KEY` | 开发默认值 | **生产环境务必设置强随机密钥** |
+| `REQ_MANAGE_SECRET_KEY` | 首次启动自动生成并存入 `.secret_key` | 多实例部署时务必统一设置强随机密钥 |
 | `REQ_MANAGE_CSRF` | `1` | 设为 `0` 关闭 CSRF 防护（仅建议在可信测试/开发环境使用） |
 
 健康检查端点：`GET /healthz` 返回 `{"status":"ok"}`，Docker 健康检查也使用该端点。
