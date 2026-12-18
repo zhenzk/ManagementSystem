@@ -12,9 +12,23 @@ bp = Blueprint("pages", __name__, url_prefix="")
 
 @bp.route("/healthz")
 def healthz():
-    """健康检查：给 Docker / 反向代理 / 运维探活使用，不要求登录。"""
-    db.session.execute(text("SELECT 1"))
-    return jsonify(status="ok")
+    """健康检查：给 Docker / 反向代理 / 运维探活使用，不要求登录。
+
+    数据库不可用时返回 JSON 503（而非 HTML 500 错误页），探活方
+    只看状态码与 status 字段即可判读；不回显异常细节，避免把
+    连接串等内部信息暴露给未登录请求。no-store 防止反代缓存
+    旧的 ok 结果掩盖故障。
+    """
+    try:
+        db.session.execute(text("SELECT 1"))
+    except Exception:
+        db.session.rollback()
+        resp = jsonify(status="error")
+        resp.status_code = 503
+    else:
+        resp = jsonify(status="ok")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.route("/showcase")
