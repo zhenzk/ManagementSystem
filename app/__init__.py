@@ -7,7 +7,7 @@ from datetime import datetime
 
 from flask import Flask, render_template
 
-from app.config import Config
+from app.config import Config, env_flag
 from app.extensions import db, login_manager
 from app.models import User
 from app.migrations import run_migrations
@@ -21,6 +21,11 @@ def create_app(config=None):
                 template_folder=os.path.join(base, "templates"),
                 static_folder=os.path.join(base, "static"))
     app.config.from_object(Config)
+    # HTTPS 部署开关：显式 config 传入值优先于环境变量（见下方 update）
+    if "REQ_MANAGE_COOKIE_SECURE" in os.environ:
+        secure = env_flag("REQ_MANAGE_COOKIE_SECURE")
+        app.config["SESSION_COOKIE_SECURE"] = secure
+        app.config["REMEMBER_COOKIE_SECURE"] = secure
     if config:
         app.config.update(config)
 

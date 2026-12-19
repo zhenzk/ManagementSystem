@@ -133,8 +133,9 @@ All configuration is via environment variables or a `.env` file:
 | Variable | Default | Description |
 |---|---|---|
 | `REQ_MANAGE_DB_URI` | `sqlite:///data.db` | SQLAlchemy database URI (SQLite or PostgreSQL) |
-| `REQ_MANAGE_SECRET_KEY` | dev value | **Set a strong random key in production** |
+| `REQ_MANAGE_SECRET_KEY` | auto-generated into `.secret_key` on first start | **Set one strong random key for multi-instance production** |
 | `REQ_MANAGE_CSRF` | `1` | Set `0` to disable CSRF protection (only for trusted tests/dev) |
+| `REQ_MANAGE_COOKIE_SECURE` | `0` | Set `1` when served over HTTPS so session/remember cookies carry `Secure` (keep `0` for intranet HTTP, or login breaks) |
 
 Health check endpoint: `GET /healthz` returns `{"status":"ok"}` and is used by the Docker health check.
 

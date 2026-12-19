@@ -50,6 +50,22 @@ def resolve_secret_key(env_value=None, key_path=None):
     return generated
 
 
+def env_flag(name, default=False):
+    """解析布尔环境变量：1/true/yes/on 为真，0/false/no/off 为假。
+
+    未设置或无法识别时返回 default，避免拼写错误静默改变安全基线。
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
 class Config:
     SECRET_KEY = resolve_secret_key(os.environ.get("REQ_MANAGE_SECRET_KEY"))
     SQLALCHEMY_DATABASE_URI = os.environ.get(
@@ -65,4 +81,12 @@ class Config:
     # 会话 Cookie 基线（内网 HTTP 环境）
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    # Secure 默认关：内网 HTTP 部署若强制 Secure，浏览器不会回送会话
+    # Cookie、登录直接失效。经 HTTPS（或 HTTPS 反代）对外时设
+    # REQ_MANAGE_COOKIE_SECURE=1 开启，create_app 每次启动按环境变量
+    # 应用到会话与 remember Cookie。
+    SESSION_COOKIE_SECURE = False
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_SECURE = False
     APP_TITLE = "数字化需求管理系统"

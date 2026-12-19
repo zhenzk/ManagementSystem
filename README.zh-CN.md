@@ -135,6 +135,7 @@ REQ_MANAGE_DB_URI=sqlite:///demo.db python launch.py
 | `REQ_MANAGE_DB_URI` | `sqlite:///data.db` | 数据库连接串（SQLite 或 PostgreSQL） |
 | `REQ_MANAGE_SECRET_KEY` | 首次启动自动生成并存入 `.secret_key` | 多实例部署时务必统一设置强随机密钥 |
 | `REQ_MANAGE_CSRF` | `1` | 设为 `0` 关闭 CSRF 防护（仅建议在可信测试/开发环境使用） |
+| `REQ_MANAGE_COOKIE_SECURE` | `0` | 经 HTTPS 对外时设为 `1`，会话/记住我 Cookie 带 `Secure`（内网 HTTP 保持 `0`，否则登录失效） |
 
 健康检查端点：`GET /healthz` 返回 `{"status":"ok"}`，Docker 健康检查也使用该端点。
 
