@@ -37,7 +37,13 @@ def create_app(config=None):
 
     @login_manager.user_loader
     def load_user(uid):
-        return db.session.get(User, int(uid))
+        # 会话里的 _user_id 被篡改/损坏（非数字）时按未登录处理，
+        # 不要让 int() 抛 ValueError 把每个页面都打成 500。
+        try:
+            user_id = int(uid)
+        except (TypeError, ValueError):
+            return None
+        return db.session.get(User, user_id)
 
     # 首次启动：建表 + 补齐旧表字段 + 种子数据
     with app.app_context():
