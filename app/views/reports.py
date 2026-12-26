@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from datetime import date
+from datetime import date, datetime
 
 from flask import Blueprint, request, redirect, url_for, render_template
 from flask_login import login_required, current_user
@@ -16,11 +16,42 @@ from app.utils import donut_svg, hbar_svg
 bp = Blueprint("reports", __name__, url_prefix="")
 
 
+def _int_arg(name, default, lo, hi):
+    """Numeric query arg with fallback: ?weeks=abc must not 500 the page."""
+    try:
+        value = int(request.args.get(name) or default)
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, lo), hi)
+
+
+def _day_arg():
+    """Report day query arg; a malformed date falls back to today."""
+    day = request.args.get("day") or date.today().isoformat()
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return date.today().isoformat()
+    return day
+
+
+def _person_id_arg():
+    """person filter: members only see themselves; a non-numeric value
+    from a manager/admin means "everyone" instead of a 500."""
+    if current_user.role == "member":
+        return current_user.id
+    person = request.args.get("person", "")
+    try:
+        return int(person) if person else None
+    except (TypeError, ValueError):
+        return None
+
+
 @bp.route("/workload")
 @login_required
 def workload():
     """人员负载视图：成员 × 未来 4 周的任务量与工时矩阵（排期看板）。"""
-    weeks = min(max(int(request.args.get("weeks", 4) or 4), 2), 8)
+    weeks = _int_arg("weeks", 4, 2, 8)
     data = workload_service.workload_data(current_user, weeks=weeks)
     return render_template("workload.html", **data)
 
@@ -29,7 +60,7 @@ def workload():
 @login_required
 def schedule_board():
     """排期总览板：已排期需求的周窗口时间条 + 待排期队列（经理就地设日期）。"""
-    weeks = min(max(int(request.args.get("weeks", 8) or 8), 4), 12)
+    weeks = _int_arg("weeks", 8, 4, 12)
     data = schedule_service.schedule_data(current_user, weeks=weeks)
     data["can_schedule"] = current_user.role in ("manager", "admin")
     return render_template("schedule.html", **data)
@@ -39,9 +70,9 @@ def schedule_board():
 @login_required
 def view():
     kind = request.args.get("kind", "daily")
-    day = request.args.get("day") or date.today().isoformat()
+    day = _day_arg()
     person = request.args.get("person", "")
-    person_id = current_user.id if current_user.role == "member" else (int(person) if person else None)
+    person_id = _person_id_arg()
 
     data = report_service.report_data(kind, day, person_id, current_user)
     members = [] if current_user.role == "member" else \
@@ -77,9 +108,9 @@ def view():
 @login_required
 def export():
     kind = request.args.get("kind", "daily")
-    day = request.args.get("day") or date.today().isoformat()
+    day = _day_arg()
     person = request.args.get("person", "")
-    person_id = current_user.id if current_user.role == "member" else (int(person) if person else None)
+    person_id = _person_id_arg()
     fmt = request.args.get("fmt", "csv")
     if fmt == "xlsx":
         return report_service.export_xlsx(kind, day, person_id, current_user.role, current_user)
