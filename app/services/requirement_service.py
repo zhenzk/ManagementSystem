@@ -505,6 +505,21 @@ def _is_leader(requirement, actor):
     return bool(leader and leader.user_id == actor.id)
 
 
+def _parse_hours(value, label):
+    """工时字段解析：非数字给明确 400，不落笼统 500；负数夹紧到 0。"""
+    try:
+        return max(0.0, float(value or 0))
+    except (TypeError, ValueError):
+        raise RequirementError(f"{label}必须是数字", 400)
+
+
+def _parse_progress(value):
+    try:
+        return max(0, min(100, int(value or 0)))
+    except (TypeError, ValueError):
+        raise RequirementError("进度必须是 0-100 的整数", 400)
+
+
 def add_subtask(requirement, actor, title, assignee_id=None,
                 role_tag="", deliverable="", deadline=None, reviewer_id=None,
                 priority="中", estimate_hours=0):
@@ -512,12 +527,13 @@ def add_subtask(requirement, actor, title, assignee_id=None,
     require(title, "子任务标题不能为空", 400)
     require(_is_leader(requirement, actor) or actor.role in ROLE_MANAGER,
             "只有主认领人或项目经理/管理员可以拆分任务", 403)
+    estimate = _parse_hours(estimate_hours, "预估工时")
     try:
         db.session.add(Subtask(
             req_id=requirement.id, title=title,
             assignee_id=assignee_id, reviewer_id=reviewer_id or None,
             role_tag=role_tag or "", deliverable=deliverable or "",
-            priority=priority or "中", estimate_hours=float(estimate_hours or 0), actual_hours=0,
+            priority=priority or "中", estimate_hours=estimate, actual_hours=0,
             blocked_reason="", deadline=deadline or None,
             status="todo", progress=0, created_at=now_str(),
         ))
@@ -537,7 +553,7 @@ def update_subtask(subtask, actor, status, progress, reviewer_id=None,
                or actor.role in ROLE_MANAGER)
     require(allowed, "只有负责人、主认领人或经理/管理员可以更新进度", 403)
     try:
-        progress = max(0, min(100, int(progress or 0)))
+        progress = _parse_progress(progress)
         if status == "done":
             progress = 100
         if status == "blocked":
@@ -548,8 +564,8 @@ def update_subtask(subtask, actor, status, progress, reviewer_id=None,
         subtask.progress = progress
         subtask.reviewer_id = int(reviewer_id) if str(reviewer_id).isdigit() else None
         subtask.blocked_reason = (blocked_reason or "").strip()
-        subtask.estimate_hours = max(0, float(estimate_hours or 0))
-        subtask.actual_hours = max(0, float(actual_hours or 0))
+        subtask.estimate_hours = _parse_hours(estimate_hours, "预估工时")
+        subtask.actual_hours = _parse_hours(actual_hours, "实际工时")
         subtask.priority = priority or "中"
         subtask.done_at = now_str() if status == "done" else None
         audit(actor, "更新子任务进度", f"subtask#{subtask.id} {status} {progress}%")
