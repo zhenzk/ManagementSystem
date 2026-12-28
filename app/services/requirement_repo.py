@@ -120,24 +120,32 @@ def filtered(user, filters=None):
     if category:
         q = q.filter(Requirement.category == category)
 
-    project_id = filters.get("project_id")
-    if project_id:
-        q = q.filter(Requirement.project_id == int(project_id))
+    # ID 类筛选参数来自查询串，非数字（如手工改 URL）忽略该筛选，
+    # 不让 int() 抛 ValueError 把看板打成 500（与报表页回退口径一致）。
+    def _id_or_none(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    project_id = _id_or_none(filters.get("project_id"))
+    if project_id is not None:
+        q = q.filter(Requirement.project_id == project_id)
 
     # 工厂筛选只收窄已有可见范围，不扩大 self/project 用户的权限。
-    fid = filters.get("factory_id")
+    fid = _id_or_none(filters.get("factory_id"))
     fids = visible_factory_ids(user)
-    if fid and fids is None:
-        q = q.filter(Requirement.factory_id == int(fid))
-    elif fid and fids and int(fid) in fids:
-        q = q.filter(Requirement.factory_id == int(fid))
+    if fid is not None and fids is None:
+        q = q.filter(Requirement.factory_id == fid)
+    elif fid is not None and fids and fid in fids:
+        q = q.filter(Requirement.factory_id == fid)
 
-    assignee_id = filters.get("assignee_id")
-    if assignee_id:
+    assignee_id = _id_or_none(filters.get("assignee_id"))
+    if assignee_id is not None:
         # 责任归属 = 经理指派的责任人 或 认领人（两者任一匹配即可）
         q = q.filter(or_(
-            Requirement.assignee_id == int(assignee_id),
-            Requirement.claims.any(Claim.user_id == int(assignee_id)),
+            Requirement.assignee_id == assignee_id,
+            Requirement.claims.any(Claim.user_id == assignee_id),
         ))
 
     date_from = filters.get("date_from")
