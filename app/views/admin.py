@@ -161,7 +161,7 @@ def projects():
                 priority=request.form.get("priority") or "中",
                 start_date=(request.form.get("start_date") or "").strip() or None,
                 end_date=(request.form.get("end_date") or "").strip() or None,
-                factory_id=int(fid) if fid else None,
+                factory_id=int(fid) if str(fid).isdigit() else None,
                 active=1, created_at=now_str(),
             )
             db.session.add(p)  # 先入会话，再追加多对多关系，避免 transient 对象 autoflush 告警
