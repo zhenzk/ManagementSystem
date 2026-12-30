@@ -112,7 +112,9 @@ def create_requirement(actor, fields):
         project = None
         pid = fields.get("project_id") or None
         if pid:
-            project = db.session.get(Project, int(pid))
+            # 非数字 project_id（如被改过的旧表单）按项目不存在处理，
+            # 给明确 400，不让 int() 落进笼统 500。
+            project = db.session.get(Project, int(pid)) if str(pid).isdigit() else None
             require(project and project.is_active, "所选项目不存在或已停用", 400)
 
         r = Requirement(
@@ -176,7 +178,7 @@ def resubmit(requirement, actor, fields):
         # 重提时可改项目归属（校验存在且启用）
         pid = fields.get("project_id") or None
         if pid:
-            project = db.session.get(Project, int(pid))
+            project = db.session.get(Project, int(pid)) if str(pid).isdigit() else None
             require(project and project.is_active, "所选项目不存在或已停用", 400)
             requirement.project_id = project.id
         else:
