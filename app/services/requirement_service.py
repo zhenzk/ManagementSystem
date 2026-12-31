@@ -280,7 +280,9 @@ def assign(requirement, actor, assignee_id, note=""):
     require(requirement.status in ("approved", "planned", "in_progress"),
             "当前状态不可指派（需已通过审核）", 400)
     try:
-        assignee = db.session.get(User, int(assignee_id))
+        # 非数字 assignee_id 按不存在处理，给明确 400，不落笼统 500。
+        assignee = (db.session.get(User, int(assignee_id))
+                    if str(assignee_id).isdigit() else None)
         require(assignee is not None and assignee.active, "被指派人不存在或已停用", 400)
         requirement.assignee_id = assignee.id
         requirement.assigned_by = actor.id
@@ -334,7 +336,9 @@ def transfer_leader(requirement, actor, new_leader_id, note=""):
     require(requirement.status in ("approved", "planned", "in_progress", "testing"),
             "当前状态不可转移主认领", 400)
     try:
-        new_leader = db.session.get(User, int(new_leader_id))
+        # 非数字 new_leader_id 按不存在处理，给明确 400，不落笼统 500。
+        new_leader = (db.session.get(User, int(new_leader_id))
+                      if str(new_leader_id).isdigit() else None)
         require(new_leader is not None and new_leader.active, "新主认领人不存在或已停用", 400)
         old_leader = Claim.query.filter_by(req_id=requirement.id, is_leader=1).first()
         require(old_leader is None or old_leader.user_id != new_leader.id,
