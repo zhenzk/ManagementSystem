@@ -12,7 +12,8 @@ def add_comment(requirement, actor, content, parent_id=None):
         raise ValueError("评论内容不能为空")
     parent = None
     if parent_id:
-        parent = db.session.get(Comment, int(parent_id))
+        parent = (db.session.get(Comment, int(parent_id))
+                  if str(parent_id).isdigit() else None)
         if not parent or parent.req_id != requirement.id:
             raise ValueError("回复的评论不存在")
     c = Comment(
