@@ -56,7 +56,9 @@ def register(employee_id, display_name, factory_id, password):
         raise ValueError("姓名不能为空")
     if not factory_id:
         raise ValueError("请选择工厂")
-    factory = db.session.get(Factory, int(factory_id))
+    # 非数字 factory_id 按不存在处理，给明确提示，不闪英文 int 报错。
+    factory = (db.session.get(Factory, int(factory_id))
+               if str(factory_id).isdigit() else None)
     if not factory:
         raise ValueError("工厂不存在")
     if User.query.filter_by(employee_id=employee_id).first() \
@@ -78,6 +80,8 @@ def set_factory(uid, factory_id):
     user = db.session.get(User, uid)
     if not user:
         raise ValueError("用户不存在")
+    if factory_id and not str(factory_id).isdigit():
+        raise ValueError("工厂不存在")
     factory = db.session.get(Factory, int(factory_id)) if factory_id else None
     user.factory_id = factory.id if factory else None
     user.factory = factory.name if factory else ""
